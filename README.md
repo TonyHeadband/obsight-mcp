@@ -102,10 +102,23 @@ left alone on `update_note` and `move_note`.
 | `search` | `query`, `in?` (`knowledge`, `memory` or `both`), `tags?`, `author?`, `limit?` | Searches Hindsight when configured, else plain text over the vault. |
 | `read_note` | `path` | Returns the full text with front matter, the `hash`, and the author. |
 | `list_notes` | `folder?` | Lists paths, titles, authors and updated times. |
-| `create_note` | `title`, `body`, `path?`, `tags?`, `hindsight?`, `source?` | Creates a note authored by the calling agent. Without `path`, uses a slug of the title in the default folder. |
+| `create_note` | `title`, `body`, `folder?` or `path?`, `tags?`, `hindsight?`, `source?` | Creates a note authored by the calling agent. With `folder` (or neither), the file name is a slug of the title; `path` sets it exactly. Passing both is refused. |
 | `update_note` | `path`, `expected_hash`, `body`, `append?` | Replaces or appends to a note the agent wrote. |
 | `move_note` | `from`, `to`, `expected_hash` | Moves or renames a note the agent wrote. |
 | `list_conflicts` | none | Lists sync conflict copies (`*.sync-conflict-*`) and the note each belongs to. |
+
+## Agent guidance
+
+Agents learn how to use the vault in three layers:
+
+1. **Server instructions.** On connect, the server sends instructions that MCP clients hand to the
+   model: who the agent writes as, search before answering, read before updating with the hash, the
+   ownership rules, the `hindsight` kinds and this vault's folder defaults. Nothing to install.
+2. **Tool descriptions.** Each tool says when to use it and carries a short JSON example.
+3. **A skill.** [skills/obsight/SKILL.md](skills/obsight/SKILL.md) is an
+   [Agent Skill](https://agentskills.io) with usage patterns: when to search, how to capture a note,
+   when to use `memory` or `none`. Copy the `skills/obsight` folder into your agent's skills directory
+   (for Claude Code: `~/.claude/skills/obsight/`).
 
 ## Configuration
 
