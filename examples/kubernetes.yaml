@@ -1,0 +1,104 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: obsight-mcp
+type: Opaque
+stringData:
+  agent-token: CHANGE-ME
+  config.yaml: |
+    agents:
+      - name: my-agent
+        token_file: /run/secrets/obsight/agent-token
+    folder_defaults:
+      Memory: memory
+      Private: none
+    ignore: ["Templates/"]
+---
+# Indexer state must survive restarts, or every restart re-sends the whole vault to Hindsight.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: obsight-state
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: obsight-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: obsight-mcp
+  template:
+    metadata:
+      labels:
+        app: obsight-mcp
+    spec:
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532   # keeps the vault volume writable for the non-root user
+      containers:
+        - name: obsight-mcp
+          image: ghcr.io/tonyheadband/obsight-mcp:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: OBSIGHT_VAULT_DIR
+              value: /vault
+            - name: OBSIGHT_CONFIG
+              value: /run/secrets/obsight/config.yaml
+            - name: OBSIGHT_STATE_FILE
+              value: /state/state.json
+            # Optional: enable Hindsight.
+            # - name: OBSIGHT_HINDSIGHT_URL
+            #   value: http://hindsight.example.com:8888
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: vault
+              mountPath: /vault
+            - name: state
+              mountPath: /state
+            - name: secrets
+              mountPath: /run/secrets/obsight
+              readOnly: true
+      volumes:
+        - name: vault
+          persistentVolumeClaim:
+            claimName: obsight-vault
+        - name: state
+          persistentVolumeClaim:
+            claimName: obsight-state
+        - name: secrets
+          secret:
+            secretName: obsight-mcp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: obsight-mcp
+spec:
+  selector:
+    app: obsight-mcp
+  ports:
+    - port: 8080
+      targetPort: 8080

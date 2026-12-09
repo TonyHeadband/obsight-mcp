@@ -1,0 +1,23 @@
+services:
+  obsight-mcp:
+    image: ghcr.io/tonyheadband/obsight-mcp:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      OBSIGHT_VAULT_DIR: /vault
+      OBSIGHT_CONFIG: /config/config.yaml
+      OBSIGHT_STATE_FILE: /state/state.json
+      # Optional: enable Hindsight indexing and search.
+      # OBSIGHT_HINDSIGHT_URL: http://hindsight:8888
+      # OBSIGHT_HINDSIGHT_API_KEY_FILE: /run/secrets/hindsight-key
+    volumes:
+      # The container runs as UID/GID 65532: make the vault writable for it,
+      # e.g. chown -R 65532:65532 /path/to/vault
+      - /path/to/vault:/vault
+      - ./config.yaml:/config/config.yaml:ro
+      - ./secrets/agent-token:/run/secrets/agent-token:ro   # token_file in config.yaml
+      - obsight-state:/state
+
+volumes:
+  obsight-state:

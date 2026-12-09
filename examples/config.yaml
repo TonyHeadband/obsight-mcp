@@ -1,0 +1,7 @@
+agents:
+  - name: my-agent
+    token_file: /run/secrets/agent-token   # or token: "..." for local testing
+folder_defaults:
+  Memory: memory   # notes here are indexed into the memory bank
+  Private: none    # notes here are never indexed
+ignore: ["Templates/"]

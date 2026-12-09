@@ -1,6 +1,6 @@
 ---
 title: obsight-mcp implementation plan
-status: building
+status: done
 date: 2026-12-08
 spec: ../specs/2026-12-08-obsight-mcp-design.md
 ---
@@ -159,7 +159,7 @@ Each package has its `_test.go` beside it. Tests use `t.TempDir()` vaults and `h
   - `TestCreateWritesFrontMatter`: `Create("hermes", {Title:"Idea", Body:"text"})` → file `Inbox/idea.md`, `author: hermes`, `created`=`updated`=now (RFC 3339), body `# Idea\n\ntext\n`.
   - `TestCreateRefusesExisting` → `ErrExists`. `TestCreateRefusesObsidianDir` → `ErrIgnored`.
   - `TestUpdateOwnNote`: replace body keeps front matter, bumps `updated` only; `appendOnly` adds `\n` + text after the existing body without changing earlier bytes (CRLF file stays CRLF).
-  - `TestUpdateHumanNote`: note without `author`, with `author: anthony`, or with bad YAML → `ErrNotOwner`; file unchanged.
+  - `TestUpdateHumanNote`: note without `author`, with `author: alice`, or with bad YAML → `ErrNotOwner`; file unchanged.
   - `TestUpdateOtherAgentsNote`: `author: claude-code`, caller `hermes` → `ErrNotOwner`.
   - `TestUpdateStaleHash`: change file after reading; update with old hash → `ErrStale`; file keeps the human's text.
   - `TestMoveOwnNote` / `TestMoveRefusesExistingTarget` (`ErrExists`) / `TestMoveHumanNote` (`ErrNotOwner`).
