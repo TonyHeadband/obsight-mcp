@@ -399,3 +399,23 @@ func TestUpdateNoteWhoseClosingFenceEndsFile(t *testing.T) {
 		t.Fatalf("author %q body %q err %v\n%q", n.Author(), n.Body, err, readFile(t, v, "n.md"))
 	}
 }
+
+func TestCreateInFolder(t *testing.T) {
+	v := inboxVault(t)
+	rel, _, err := v.Create("hermes", CreateInput{Title: "Garden Plan", Body: "x", Folder: "Projects/Garden"}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel != "Projects/Garden/garden-plan.md" {
+		t.Fatalf("rel = %q", rel)
+	}
+}
+
+func TestCreateFolderOutsideVaultRefused(t *testing.T) {
+	v := inboxVault(t)
+	for _, f := range []string{"../escape", ".obsidian"} {
+		if _, _, err := v.Create("hermes", CreateInput{Title: "T", Body: "x", Folder: f}, testNow); !errors.Is(err, ErrOutside) && !errors.Is(err, ErrIgnored) {
+			t.Errorf("folder %q: err = %v, want ErrOutside or ErrIgnored", f, err)
+		}
+	}
+}

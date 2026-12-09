@@ -28,9 +28,10 @@ var (
 )
 
 type CreateInput struct {
-	Path, Title, Body, Source string
-	Tags                      []string
-	Hindsight                 note.Kind
+	// Path wins; without it the note goes to Folder (or DefaultFolder) under a slug of Title.
+	Path, Folder, Title, Body, Source string
+	Tags                              []string
+	Hindsight                         note.Kind
 }
 
 // frontMatter fixes the key order of newly created notes.
@@ -73,7 +74,11 @@ func slug(title string, now time.Time) string {
 func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash string, err error) {
 	rel = in.Path
 	if rel == "" {
-		rel = path.Join(v.DefaultFolder, slug(in.Title, now)+".md")
+		folder := in.Folder
+		if folder == "" {
+			folder = v.DefaultFolder
+		}
+		rel = path.Join(folder, slug(in.Title, now)+".md")
 	}
 	abs, err := v.Resolve(rel)
 	if err != nil {

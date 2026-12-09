@@ -58,7 +58,7 @@ func New(cfg *config.Config, v *vault.Vault, s *search.Searcher, now func() time
 		if _, ok := handlers[author]; ok {
 			continue
 		}
-		srv := newMCPServer(&app{v: v, s: s, now: now, author: author})
+		srv := newMCPServer(&app{v: v, s: s, now: now, author: author}, instructions(author, v.DefaultFolder, cfg.FolderDefaults))
 		handlers[author] = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{SessionTimeout: sessionTimeout})
 	}
 
@@ -143,7 +143,8 @@ type listOut struct {
 type createIn struct {
 	Title     string   `json:"title" jsonschema:"note title; becomes the first heading"`
 	Body      string   `json:"body" jsonschema:"Markdown body"`
-	Path      string   `json:"path,omitempty" jsonschema:"vault-relative .md path; defaults to a slug of the title in the default folder"`
+	Folder    string   `json:"folder,omitempty" jsonschema:"vault-relative folder for the note, e.g. Inbox or Projects/Garden; the file name is a slug of the title. Use this or path, not both"`
+	Path      string   `json:"path,omitempty" jsonschema:"exact vault-relative .md path, e.g. Projects/garden-plan.md. Use this or folder, not both"`
 	Tags      []string `json:"tags,omitempty"`
 	Hindsight string   `json:"hindsight,omitempty" jsonschema:"knowledge, memory or none; defaults by folder"`
 	Source    string   `json:"source,omitempty" jsonschema:"where the content came from (default mcp)"`
@@ -184,15 +185,26 @@ type conflictsOut struct {
 	Conflicts []conflictOut `json:"conflicts"`
 }
 
-func newMCPServer(a *app) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "obsight-mcp", Version: Version}, nil)
-	mcp.AddTool(srv, &mcp.Tool{Name: "search", Description: "Search the vault's knowledge and memory."}, recoverTool("search", a.search))
-	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a note and get the hash needed to edit it."}, recoverTool("read", a.read))
-	mcp.AddTool(srv, &mcp.Tool{Name: "list_notes", Description: "List notes, optionally under one folder."}, recoverTool("list", a.list))
-	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a note authored by you. Never overwrites."}, recoverTool("create", a.create))
-	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace or append to a note you wrote."}, recoverTool("update", a.update))
-	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note you wrote."}, recoverTool("move", a.move))
-	mcp.AddTool(srv, &mcp.Tool{Name: "list_conflicts", Description: "List sync conflict copies of notes."}, recoverTool("conflicts", a.conflicts))
+func newMCPServer(a *app, instructions string) *mcp.Server {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "obsight-mcp", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
+	mcp.AddTool(srv, &mcp.Tool{Name: "search", Description: "Search the vault by meaning (or plain text when no index is configured). " +
+		"Use it before answering questions about the user's ideas, plans, projects or notes, and cite the paths you used. " +
+		`Example: {"query": "garden irrigation plan"}; add "in": "memory" for facts only.`}, recoverTool("search", a.search))
+	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a note's full text, its author, and the hash you must pass as expected_hash to update_note or move_note. " +
+		`Example: {"path": "Inbox/idea.md"}.`}, recoverTool("read", a.read))
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_notes", Description: "List notes (path, title, author, updated), optionally under one folder, sub-folders included. " +
+		`Example: {"folder": "Projects"}.`}, recoverTool("list", a.list))
+	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a new note written by you; the server sets author and timestamps. " +
+		"It never overwrites: if the path exists, pick another title or path. Choose a folder, or an exact path, not both. " +
+		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Inbox", "tags": ["garden"]}.`}, recoverTool("create", a.create))
+	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace the body of, or append to, a note. Edits only notes you wrote; " +
+		"call read_note first and pass its hash as expected_hash. If the note changed since, read it again and retry. " +
+		`Example: {"path": "Inbox/idea.md", "expected_hash": "<hash from read_note>", "body": "More detail.", "append": true}.`}, recoverTool("update", a.update))
+	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note you wrote. Call read_note first and pass its hash as expected_hash; " +
+		"never overwrites an existing note. " +
+		`Example: {"from": "Inbox/idea.md", "to": "Projects/idea.md", "expected_hash": "<hash>"}.`}, recoverTool("move", a.move))
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_conflicts", Description: "List sync conflict copies (two devices edited a note at once) and the note each belongs to. " +
+		"Tell the user about them; you cannot resolve them."}, recoverTool("conflicts", a.conflicts))
 	return srv
 }
 
@@ -306,14 +318,17 @@ func (a *app) create(_ context.Context, _ *mcp.CallToolRequest, in createIn) (*m
 	if source == "" {
 		source = defaultSource
 	}
+	if in.Path != "" && in.Folder != "" {
+		return nil, createOut{}, errors.New("pass either path or folder, not both")
+	}
 	rel, hash, err := a.v.Create(a.author, vault.CreateInput{
-		Path: in.Path, Title: in.Title, Body: in.Body, Source: source, Tags: in.Tags, Hindsight: kind,
+		Path: in.Path, Folder: strings.Trim(in.Folder, "/"), Title: in.Title, Body: in.Body, Source: source, Tags: in.Tags, Hindsight: kind,
 	}, a.now())
 	if err != nil {
 		if errors.Is(err, vault.ErrExists) && in.Path == "" {
-			return nil, createOut{}, errors.New("a note with that title already exists; pass a different title or a path")
+			return nil, createOut{}, errors.New("a note with that title already exists there; pass a different title, folder or path")
 		}
-		return nil, createOut{}, a.fail("create_note", in.Path, err)
+		return nil, createOut{}, a.fail("create_note", in.Path+in.Folder, err)
 	}
 	return nil, createOut{Path: rel, Hash: hash}, nil
 }

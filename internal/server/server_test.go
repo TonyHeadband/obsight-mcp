@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/TonyHeadband/obsight-mcp/internal/config"
+	"github.com/TonyHeadband/obsight-mcp/internal/note"
 	"github.com/TonyHeadband/obsight-mcp/internal/search"
 	"github.com/TonyHeadband/obsight-mcp/internal/vault"
 )
@@ -40,7 +41,10 @@ func setup(t *testing.T) env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{Agents: map[string]string{"tok-hermes": "hermes", "tok-claude": "claude-code"}}
+	cfg := &config.Config{
+		Agents:         map[string]string{"tok-hermes": "hermes", "tok-claude": "claude-code"},
+		FolderDefaults: map[string]note.Kind{"Private": note.KindNone, "Memory": note.KindMemory},
+	}
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 	ts := httptest.NewServer(New(cfg, v, search.New(v, nil, "k", "m", nil), now))
 	t.Cleanup(ts.Close)
@@ -233,7 +237,7 @@ func TestErrorsAreToolResults(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"create_note", map[string]any{"title": "Idea", "body": "t"}, "pass a different title or a path"},
+		{"create_note", map[string]any{"title": "Idea", "body": "t"}, "pass a different title, folder or path"},
 		{"create_note", map[string]any{"title": "a", "body": "t", "path": "Inbox/idea.md"}, "a note already exists at Inbox/idea.md"},
 		{"create_note", map[string]any{"title": "a", "body": "t", "path": "../x.md"}, "path not allowed: ../x.md"},
 		{"create_note", map[string]any{"title": "a", "body": "t", "path": ".obsidian/x.md"}, "path not allowed: .obsidian/x.md"},
@@ -321,5 +325,63 @@ func TestRecoverToolTurnsPanicIntoToolError(t *testing.T) {
 	_, _, err := h(context.Background(), nil, struct{}{})
 	if err == nil || err.Error() != internalError {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestServerInstructions(t *testing.T) {
+	cs := setup(t).connect(t, "tok-hermes")
+	ins := cs.InitializeResult().Instructions
+	for _, want := range []string{
+		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete",
+		"Inbox/", "Memory/ → memory", "Private/ → none", "search",
+	} {
+		if !strings.Contains(ins, want) {
+			t.Errorf("instructions missing %q:\n%s", want, ins)
+		}
+	}
+	if strings.Index(ins, "Memory/") > strings.Index(ins, "Private/") {
+		t.Errorf("folder defaults should be sorted:\n%s", ins)
+	}
+}
+
+func TestCreateInFolder(t *testing.T) {
+	cs := setup(t).connect(t, "tok-hermes")
+	m := structured(t, call(t, cs, "create_note", map[string]any{"title": "Big Idea", "body": "x", "folder": "Ideas/"}))
+	if m["path"] != "Ideas/big-idea.md" {
+		t.Fatalf("path = %v", m["path"])
+	}
+}
+
+func TestCreatePathAndFolderRejected(t *testing.T) {
+	cs := setup(t).connect(t, "tok-hermes")
+	r := call(t, cs, "create_note", map[string]any{"title": "T", "body": "x", "folder": "Ideas", "path": "Other/t.md"})
+	if !r.IsError || !strings.Contains(text(r), "either path or folder") {
+		t.Fatalf("want an either-path-or-folder error, got %v %q", r.IsError, text(r))
+	}
+}
+
+func TestToolDescriptionsCarryRules(t *testing.T) {
+	cs := setup(t).connect(t, "tok-hermes")
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := map[string]string{}
+	for _, tl := range res.Tools {
+		desc[tl.Name] = tl.Description
+	}
+	checks := map[string][]string{
+		"search":      {"before answering"},
+		"read_note":   {"hash"},
+		"create_note": {"folder", "never overwrites"},
+		"update_note": {"read_note", "expected_hash", "only notes you wrote"},
+		"move_note":   {"read_note", "expected_hash"},
+	}
+	for tool, wants := range checks {
+		for _, w := range wants {
+			if !strings.Contains(strings.ToLower(desc[tool]), strings.ToLower(w)) {
+				t.Errorf("%s description missing %q: %q", tool, w, desc[tool])
+			}
+		}
 	}
 }
