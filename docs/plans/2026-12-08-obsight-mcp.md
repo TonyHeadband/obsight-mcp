@@ -1,6 +1,6 @@
 ---
 title: obsight-mcp implementation plan
-status: draft
+status: building
 date: 2026-12-08
 spec: ../specs/2026-12-08-obsight-mcp-design.md
 ---

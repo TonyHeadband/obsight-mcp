@@ -1,6 +1,6 @@
 ---
 title: obsight-mcp — a shared Markdown vault for people and agents
-status: approved
+status: building
 date: 2026-12-08
 ---
 
