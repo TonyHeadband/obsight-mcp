@@ -7,9 +7,9 @@ license: MIT
 # obsight: a notes vault shared with people
 
 The `obsight` MCP server gives you a folder of Markdown notes (an Obsidian vault) that people also
-write in. Every note records its author. You can read everything that isn't private, create notes,
-and change only the notes you wrote. The server sends its rules when you connect; this skill is
-about using it well.
+write in. Notes record their author (people's notes show as `human`). You can read every note outside
+the ignored folders, create notes, and change only the notes you wrote. The server sends its rules
+when you connect; this skill is about using it well.
 
 ## Look before you answer
 
@@ -21,7 +21,8 @@ down, `search` first:
 ```
 
 - Results come labelled `knowledge` (passages quoted from notes), `memory` (facts extracted from notes
-  marked for memory) or `text` (plain text match when no index is configured).
+  marked for memory) or `text` (plain text match when the vault is not indexed). The server's own
+  instructions tell you which applies; `memory` and `hindsight: memory` only work when it is indexed.
 - Cite the note paths you used, e.g. "from `Projects/garden.md`".
 - `read_note` when you need the whole note. `list_notes` with a `folder` for an overview.
 
@@ -38,7 +39,8 @@ down, `search` first:
 - `folder` or an exact `path`, never both. Without either, the note goes to the vault's default folder.
 - `hindsight`:
   - `memory` for durable facts the user wants agents to remember (preferences, decisions).
-  - `none` for anything private.
+  - `none` to keep a note out of search. Other agents can still list and read it; truly private notes
+    belong in a folder the server ignores.
   - Leave it out otherwise.
 - Set `source` to where it came from (`telegram`, `chat`, `email`...).
 
@@ -51,7 +53,7 @@ down, `search` first:
   2. `update_note` with `expected_hash` set to the hash it returned (`"append": true` to add to the end).
   3. If the server says the note changed since you read it, read it again and redo the change: the
      user may have edited it.
-- `move_note` works the same way. Nothing ever overwrites an existing note.
+- `move_note` works the same way. `create_note` and `move_note` never overwrite an existing note.
 - There is no delete. If something should go, say so.
 
 ## Sync conflicts

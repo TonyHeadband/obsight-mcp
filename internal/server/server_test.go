@@ -34,7 +34,7 @@ type env struct {
 	url  string
 }
 
-func setup(t *testing.T) env {
+func setup(t *testing.T, tweaks ...func(*config.Config)) env {
 	t.Helper()
 	root := t.TempDir()
 	v, err := vault.New(root, nil, "Inbox")
@@ -44,6 +44,9 @@ func setup(t *testing.T) env {
 	cfg := &config.Config{
 		Agents:         map[string]string{"tok-hermes": "hermes", "tok-claude": "claude-code"},
 		FolderDefaults: map[string]note.Kind{"Private": note.KindNone, "Memory": note.KindMemory},
+	}
+	for _, tw := range tweaks {
+		tw(cfg)
 	}
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 	ts := httptest.NewServer(New(cfg, v, search.New(v, nil, "k", "m", nil), now))
@@ -328,8 +331,10 @@ func TestRecoverToolTurnsPanicIntoToolError(t *testing.T) {
 	}
 }
 
+func indexed(c *config.Config) { c.Hindsight = &config.HindsightConfig{URL: "http://h"} }
+
 func TestServerInstructions(t *testing.T) {
-	cs := setup(t).connect(t, "tok-hermes")
+	cs := setup(t, indexed).connect(t, "tok-hermes")
 	ins := cs.InitializeResult().Instructions
 	for _, want := range []string{
 		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete",
@@ -383,5 +388,50 @@ func TestToolDescriptionsCarryRules(t *testing.T) {
 				t.Errorf("%s description missing %q: %q", tool, w, desc[tool])
 			}
 		}
+	}
+}
+
+func TestServerInstructionsTextOnly(t *testing.T) {
+	noDefaults := func(c *config.Config) { c.FolderDefaults = nil }
+	cs := setup(t, noDefaults).connect(t, "tok-hermes")
+	ins := cs.InitializeResult().Instructions
+	for _, want := range []string{"plain text", "not indexed"} {
+		if !strings.Contains(ins, want) {
+			t.Errorf("text-only instructions missing %q:\n%s", want, ins)
+		}
+	}
+	for _, bad := range []string{"extracted", "Folder defaults"} {
+		if strings.Contains(ins, bad) {
+			t.Errorf("text-only instructions should not mention %q:\n%s", bad, ins)
+		}
+	}
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range res.Tools {
+		if tl.Name == "search" && strings.Contains(tl.Description, `"in": "memory"`) {
+			t.Errorf("text-only search description suggests memory: %q", tl.Description)
+		}
+	}
+}
+
+func TestNoneIsNotCalledPrivate(t *testing.T) {
+	cs := setup(t, indexed).connect(t, "tok-hermes")
+	ins := cs.InitializeResult().Instructions
+	if !strings.Contains(ins, "can still list and read") {
+		t.Errorf("instructions should say none notes stay readable:\n%s", ins)
+	}
+}
+
+func TestCreateFolderSlashes(t *testing.T) {
+	cs := setup(t).connect(t, "tok-hermes")
+	m := structured(t, call(t, cs, "create_note", map[string]any{"title": "A", "body": "x", "folder": " Ideas/ "}))
+	if m["path"] != "Ideas/a.md" {
+		t.Fatalf("path = %v", m["path"])
+	}
+	r := call(t, cs, "create_note", map[string]any{"title": "B", "body": "x", "folder": "/abs"})
+	if !r.IsError || !strings.Contains(text(r), "not allowed") {
+		t.Fatalf("leading slash should be refused like path: %v %q", r.IsError, text(r))
 	}
 }

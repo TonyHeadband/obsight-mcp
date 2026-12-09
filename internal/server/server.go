@@ -58,7 +58,7 @@ func New(cfg *config.Config, v *vault.Vault, s *search.Searcher, now func() time
 		if _, ok := handlers[author]; ok {
 			continue
 		}
-		srv := newMCPServer(&app{v: v, s: s, now: now, author: author}, instructions(author, v.DefaultFolder, cfg.FolderDefaults))
+		srv := newMCPServer(&app{v: v, s: s, now: now, author: author}, instructions(author, v.DefaultFolder, cfg.FolderDefaults, cfg.Hindsight != nil), cfg.Hindsight != nil)
 		handlers[author] = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{SessionTimeout: sessionTimeout})
 	}
 
@@ -185,11 +185,17 @@ type conflictsOut struct {
 	Conflicts []conflictOut `json:"conflicts"`
 }
 
-func newMCPServer(a *app, instructions string) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "obsight-mcp", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
-	mcp.AddTool(srv, &mcp.Tool{Name: "search", Description: "Search the vault by meaning (or plain text when no index is configured). " +
+func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
+	searchDesc := "Search the notes as plain text (this vault is not indexed). " +
 		"Use it before answering questions about the user's ideas, plans, projects or notes, and cite the paths you used. " +
-		`Example: {"query": "garden irrigation plan"}; add "in": "memory" for facts only.`}, recoverTool("search", a.search))
+		`Example: {"query": "garden irrigation plan"}.`
+	if indexed {
+		searchDesc = "Search the vault by meaning. " +
+			"Use it before answering questions about the user's ideas, plans, projects or notes, and cite the paths you used. " +
+			`Example: {"query": "garden irrigation plan"}; add "in": "memory" for extracted facts only.`
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "obsight-mcp", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
+	mcp.AddTool(srv, &mcp.Tool{Name: "search", Description: searchDesc}, recoverTool("search", a.search))
 	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a note's full text, its author, and the hash you must pass as expected_hash to update_note or move_note. " +
 		`Example: {"path": "Inbox/idea.md"}.`}, recoverTool("read", a.read))
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_notes", Description: "List notes (path, title, author, updated), optionally under one folder, sub-folders included. " +
@@ -322,13 +328,17 @@ func (a *app) create(_ context.Context, _ *mcp.CallToolRequest, in createIn) (*m
 		return nil, createOut{}, errors.New("pass either path or folder, not both")
 	}
 	rel, hash, err := a.v.Create(a.author, vault.CreateInput{
-		Path: in.Path, Folder: strings.Trim(in.Folder, "/"), Title: in.Title, Body: in.Body, Source: source, Tags: in.Tags, Hindsight: kind,
+		Path: in.Path, Folder: strings.TrimRight(strings.TrimSpace(in.Folder), "/"), Title: in.Title, Body: in.Body, Source: source, Tags: in.Tags, Hindsight: kind,
 	}, a.now())
 	if err != nil {
 		if errors.Is(err, vault.ErrExists) && in.Path == "" {
 			return nil, createOut{}, errors.New("a note with that title already exists there; pass a different title, folder or path")
 		}
-		return nil, createOut{}, a.fail("create_note", in.Path+in.Folder, err)
+		target := in.Path
+		if target == "" {
+			target = in.Folder
+		}
+		return nil, createOut{}, a.fail("create_note", target, err)
 	}
 	return nil, createOut{Path: rel, Hash: hash}, nil
 }

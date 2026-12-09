@@ -9,8 +9,10 @@ import (
 )
 
 // instructions is sent to every client on initialize. MCP clients pass it to the model, so each agent
-// learns the vault's rules and this vault's folder conventions without any per-agent setup.
-func instructions(author, defaultFolder string, folderDefaults map[string]note.Kind) string {
+// learns the vault's rules and this vault's conventions without any per-agent setup. indexed says
+// whether Hindsight is configured: without it there is no semantic search and no memory extraction,
+// and the text must not promise either.
+func instructions(author, defaultFolder string, folderDefaults map[string]note.Kind, indexed bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `This server is a shared Markdown notes vault (Obsidian-compatible) used by people and agents. You write as %q.
 
@@ -20,28 +22,35 @@ How to use it:
 - To change a note: read_note first, then update_note (or move_note) with expected_hash set to the hash read_note returned. If the note changed since, read it again and retry.
 
 Rules the server enforces:
-- You can edit or move only notes you wrote. Notes written by people (author missing or another name) are read-only to you: create a new note or tell the user what you would change.
+- You can edit or move only notes you wrote. Notes whose author is "human" or another name are read-only to you: create a new note or tell the user what you would change.
 - create_note and move_note never overwrite an existing note.
 - You cannot delete notes. If something should go, tell the user.
 `, author, strings.Trim(defaultFolder, "/"))
 
-	b.WriteString(`
+	if indexed {
+		b.WriteString(`
 Indexing (front matter field "hindsight", or pass hindsight to create_note):
-- knowledge (default): searchable as written.
+- knowledge (default): searchable by meaning, as written.
 - memory: facts are extracted for agents to recall; use for durable facts the user wants remembered.
-- none: never indexed; use for private notes.
+- none: never indexed or returned by search; other agents can still list and read it.
 `)
-	if len(folderDefaults) > 0 {
-		folders := make([]string, 0, len(folderDefaults))
-		for f := range folderDefaults {
-			folders = append(folders, f)
+		if len(folderDefaults) > 0 {
+			folders := make([]string, 0, len(folderDefaults))
+			for f := range folderDefaults {
+				folders = append(folders, f)
+			}
+			sort.Strings(folders)
+			b.WriteString("Folder defaults in this vault:")
+			for _, f := range folders {
+				fmt.Fprintf(&b, " %s/ → %s;", f, folderDefaults[f])
+			}
+			b.WriteString(" a note's own hindsight field wins.\n")
 		}
-		sort.Strings(folders)
-		b.WriteString("Folder defaults in this vault:")
-		for _, f := range folders {
-			fmt.Fprintf(&b, " %s/ → %s;", f, folderDefaults[f])
-		}
-		b.WriteString(" a note's own hindsight field wins.\n")
+	} else {
+		b.WriteString(`
+This vault is not indexed: search is plain text over the notes, and the "hindsight" field has no effect beyond
+hiding "none" notes from search (other agents can still list and read them).
+`)
 	}
 	b.WriteString("\nlist_conflicts shows sync conflict copies; mention them to the user, you cannot resolve them.\n")
 	return b.String()

@@ -413,7 +413,7 @@ func TestCreateInFolder(t *testing.T) {
 
 func TestCreateFolderOutsideVaultRefused(t *testing.T) {
 	v := inboxVault(t)
-	for _, f := range []string{"../escape", ".obsidian"} {
+	for _, f := range []string{"../escape", ".obsidian", "a/../../b", "/abs", "Inbox/.trash"} {
 		if _, _, err := v.Create("hermes", CreateInput{Title: "T", Body: "x", Folder: f}, testNow); !errors.Is(err, ErrOutside) && !errors.Is(err, ErrIgnored) {
 			t.Errorf("folder %q: err = %v, want ErrOutside or ErrIgnored", f, err)
 		}
