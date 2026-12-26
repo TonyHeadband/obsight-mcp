@@ -185,9 +185,9 @@ func TestCreateSetsAuthorFromToken(t *testing.T) {
 			t.Errorf("tool %s accepts an author input", tl.Name)
 		}
 	}
-	res = call(t, cs, "create_note", map[string]any{"title": "x", "body": "y", "author": "claude-code"})
-	if !res.IsError {
-		t.Fatal("author input should be rejected")
+	res = call(t, cs, "create_note", map[string]any{"title": "x", "body": "y", "author": "claude-code", "folder": "Inbox"})
+	if !res.IsError || !strings.Contains(text(res), "author") {
+		t.Fatalf("author input should be rejected: %v %q", res.IsError, text(res))
 	}
 }
 
@@ -339,6 +339,7 @@ func TestServerInstructions(t *testing.T) {
 		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete", "only when its author is an agent",
 		"Without a folder or path the call fails", "Memory/ → memory", "Private/ → none", "search",
 		"lends a note by setting its author to an agent name", "tell the owner to set the author back",
+		"Agents on this server: claude-code, hermes",
 	} {
 		if !strings.Contains(ins, want) {
 			t.Errorf("instructions missing %q:\n%s", want, ins)

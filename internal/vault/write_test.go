@@ -197,15 +197,17 @@ func TestAgentNotesAreSharedByAgents(t *testing.T) {
 
 func TestCallerMustBeAnAgent(t *testing.T) {
 	v := testVault(t)
-	write(t, v, "mine.md", "---\nauthor: alice\n---\nbody\n")
-	_, h, _ := v.Read("mine.md")
-	if _, err := v.Update("alice", "mine.md", h, "x", false, testNow); !errors.Is(err, ErrNotOwner) {
-		t.Fatalf("update err = %v", err)
+	write(t, v, "n.md", "---\nauthor: hermes\n---\nbody\n")
+	_, h, _ := v.Read("n.md")
+	for _, caller := range []string{"alice", ""} {
+		if _, err := v.Update(caller, "n.md", h, "x", false, testNow); !errors.Is(err, ErrNotOwner) {
+			t.Errorf("update as %q: err = %v", caller, err)
+		}
+		if err := v.Move(caller, "n.md", "yours.md", h); !errors.Is(err, ErrNotOwner) {
+			t.Errorf("move as %q: err = %v", caller, err)
+		}
 	}
-	if err := v.Move("alice", "mine.md", "yours.md", h); !errors.Is(err, ErrNotOwner) {
-		t.Fatalf("move err = %v", err)
-	}
-	if readFile(t, v, "mine.md") != "---\nauthor: alice\n---\nbody\n" {
+	if readFile(t, v, "n.md") != "---\nauthor: hermes\n---\nbody\n" {
 		t.Fatal("file changed")
 	}
 }

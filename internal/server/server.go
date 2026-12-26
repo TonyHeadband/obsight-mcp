@@ -49,7 +49,8 @@ type app struct {
 
 // New returns the HTTP handler for /mcp and /healthz.
 func New(cfg *config.Config, v *vault.Vault, s *search.Searcher, now func() time.Time) http.Handler {
-	v.AgentNames = agentNames(cfg.Agents)
+	names := agentNames(cfg.Agents)
+	v.AgentNames = names
 	var creds []credential
 	// One MCP server and session table per author, so a session id issued to
 	// one agent is meaningless to another.
@@ -59,7 +60,7 @@ func New(cfg *config.Config, v *vault.Vault, s *search.Searcher, now func() time
 		if _, ok := handlers[author]; ok {
 			continue
 		}
-		srv := newMCPServer(&app{v: v, s: s, now: now, author: author}, instructions(author, cfg.FolderDefaults, cfg.Hindsight != nil), cfg.Hindsight != nil)
+		srv := newMCPServer(&app{v: v, s: s, now: now, author: author}, instructions(author, names, cfg.FolderDefaults, cfg.Hindsight != nil), cfg.Hindsight != nil)
 		handlers[author] = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{SessionTimeout: sessionTimeout})
 	}
 
