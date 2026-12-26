@@ -49,6 +49,7 @@ type app struct {
 
 // New returns the HTTP handler for /mcp and /healthz.
 func New(cfg *config.Config, v *vault.Vault, s *search.Searcher, now func() time.Time) http.Handler {
+	v.AgentNames = agentNames(cfg.Agents)
 	var creds []credential
 	// One MCP server and session table per author, so a session id issued to
 	// one agent is meaningless to another.
@@ -93,6 +94,15 @@ func authenticate(creds []credential, header string) (string, bool) {
 		}
 	}
 	return author, found == 1
+}
+
+// agentNames lists the author names the config gives its agents.
+func agentNames(agents map[string]string) map[string]bool {
+	names := make(map[string]bool, len(agents))
+	for _, name := range agents {
+		names[name] = true
+	}
+	return names
 }
 
 type searchIn struct {

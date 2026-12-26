@@ -21,7 +21,7 @@ import (
 
 var (
 	ErrExists   = errors.New("a note already exists at that path; choose another path")
-	ErrNotOwner = errors.New("this note was not written by you; agents can only change their own notes")
+	ErrNotOwner = errors.New("this note belongs to a person; agents change only notes an agent wrote")
 	ErrStale    = errors.New("note changed since you read it; read it again")
 	ErrNotFound = errors.New("no note at that path; check the path")
 	ErrNoFolder = errors.New("no folder at that path; check the path")
@@ -119,9 +119,12 @@ func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash 
 	return rel, note.Hash(data), nil
 }
 
-// owned reads rel and enforces the write rules: the caller must be the
-// note's author (checked first so non-owners learn nothing about freshness)
-// and must have read the current bytes.
+// isAgent reports whether name is one of the configured agents.
+func (v *Vault) isAgent(name string) bool { return name != "" && v.AgentNames[name] }
+
+// owned reads rel and enforces the write rules: the caller and the note's
+// author must both be agents (checked first so non-owners learn nothing
+// about freshness) and the caller must have read the current bytes.
 func (v *Vault) owned(author, rel, expectedHash string) (abs string, raw []byte, mode fs.FileMode, err error) {
 	abs, err = v.Resolve(rel)
 	if err != nil {
@@ -141,7 +144,7 @@ func (v *Vault) owned(author, rel, expectedHash string) (abs string, raw []byte,
 	if err != nil {
 		return "", nil, 0, err
 	}
-	if author == "" || note.Parse(raw).Author() != author {
+	if !v.isAgent(author) || !v.isAgent(note.Parse(raw).Author()) {
 		return "", nil, 0, fmt.Errorf("%q: %w", rel, ErrNotOwner)
 	}
 	if note.Hash(raw) != expectedHash {

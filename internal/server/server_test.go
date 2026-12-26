@@ -218,17 +218,15 @@ func TestStaleUpdateRefused(t *testing.T) {
 	}
 }
 
-func TestTwoAgentsIsolated(t *testing.T) {
+func TestAgentsShareAgentNotes(t *testing.T) {
 	e := setup(t)
 	h := e.connect(t, "tok-hermes")
 	c := e.connect(t, "tok-claude")
-	hash := structured(t, call(t, h, "create_note", map[string]any{"title": "Idea", "body": "text"}))["hash"]
-	res := call(t, c, "update_note", map[string]any{"path": "Inbox/idea.md", "expected_hash": hash, "body": "x"})
-	if !res.IsError || !strings.Contains(text(res), "author: hermes") {
-		t.Fatalf("got %v %q", res.IsError, text(res))
+	hash := structured(t, call(t, h, "create_note", map[string]any{"title": "Idea", "body": "text", "folder": "Inbox"}))["hash"]
+	structured(t, call(t, c, "update_note", map[string]any{"path": "Inbox/idea.md", "expected_hash": hash, "body": "x"}))
+	if author := structured(t, call(t, c, "read_note", map[string]any{"path": "Inbox/idea.md"}))["author"]; author != "hermes" {
+		t.Fatalf("author = %v", author)
 	}
-	res = call(t, h, "update_note", map[string]any{"path": "Inbox/idea.md", "expected_hash": hash, "body": "more", "append": true})
-	structured(t, res)
 }
 
 func TestErrorsAreToolResults(t *testing.T) {

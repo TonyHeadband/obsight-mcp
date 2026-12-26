@@ -22,6 +22,10 @@ type Vault struct {
 	Ignore        []string
 	DefaultFolder string
 
+	// AgentNames holds the names that count as agents. A note whose author is
+	// one of them is agent-owned; every other note belongs to a person.
+	AgentNames map[string]bool
+
 	// beforeRead lets tests simulate a file vanishing between walk and read.
 	beforeRead func(rel string)
 	// beforeMove lets tests create the target just before a no-clobber move.

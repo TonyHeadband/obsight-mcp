@@ -13,12 +13,13 @@ import (
 
 var testNow = time.Date(2026, 12, 8, 10, 30, 0, 0, time.FixedZone("x", 3600))
 
-func inboxVault(t *testing.T) *Vault {
+func testVault(t *testing.T) *Vault {
 	t.Helper()
 	v, err := New(t.TempDir(), nil, "Inbox")
 	if err != nil {
 		t.Fatal(err)
 	}
+	v.AgentNames = map[string]bool{"hermes": true, "claude-code": true}
 	return v
 }
 
@@ -32,7 +33,7 @@ func readFile(t *testing.T, v *Vault, rel string) string {
 }
 
 func TestCreateWritesFrontMatter(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	rel, hash, err := v.Create("hermes", CreateInput{Title: "Idea", Body: "text"}, testNow)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +56,7 @@ func TestCreateWritesFrontMatter(t *testing.T) {
 }
 
 func TestCreateOptionalFields(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	rel, _, err := v.Create("hermes", CreateInput{Path: "a/b.md", Title: "T: x", Source: "chat", Tags: []string{"a", "b"}, Hindsight: note.KindMemory}, testNow)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +74,7 @@ func TestCreateOptionalFields(t *testing.T) {
 }
 
 func TestCreateSlug(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	rel, _, err := v.Create("a", CreateInput{Title: "  Café: Ünï  -- plan!! "}, testNow)
 	if err != nil || rel != "Inbox/café-ünï-plan.md" {
 		t.Fatalf("rel=%q err=%v", rel, err)
@@ -89,7 +90,7 @@ func TestCreateSlug(t *testing.T) {
 }
 
 func TestCreateRefusesExisting(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "Inbox/idea.md", "human")
 	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea"}, testNow); !errors.Is(err, ErrExists) {
 		t.Fatalf("err = %v", err)
@@ -100,7 +101,7 @@ func TestCreateRefusesExisting(t *testing.T) {
 }
 
 func TestCreateRefusesObsidianDir(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	if _, _, err := v.Create("hermes", CreateInput{Path: ".obsidian/x.md", Title: "x"}, testNow); !errors.Is(err, ErrIgnored) {
 		t.Fatalf("err = %v", err)
 	}
@@ -112,7 +113,7 @@ func TestCreateRefusesObsidianDir(t *testing.T) {
 const ownNote = "---\nauthor: hermes\ncreated: x\nupdated: x\ntags: []\n---\nold body\n"
 
 func TestUpdateOwnNoteReplace(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "n.md", ownNote)
 	_, h, _ := v.Read("n.md")
 	nh, err := v.Update("hermes", "n.md", h, "new body\n", false, testNow)
@@ -130,7 +131,7 @@ func TestUpdateOwnNoteReplace(t *testing.T) {
 }
 
 func TestUpdateAppend(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "n.md", ownNote)
 	_, h, _ := v.Read("n.md")
 	if _, err := v.Update("hermes", "n.md", h, "more", true, testNow); err != nil {
@@ -159,10 +160,12 @@ func TestUpdateHumanNote(t *testing.T) {
 		"alice":    "---\nauthor: alice\n---\nbody\n",
 		"badyaml":  "---\nauthor: [hermes\n---\nbody\n",
 		"unclosed": "---\nauthor: hermes\nbody\n",
+		"case":     "---\nauthor: Hermes\n---\nbody\n",
+		"retired":  "---\nauthor: retired-agent\n---\nbody\n",
 	}
 	for name, content := range cases {
 		for _, appendOnly := range []bool{false, true} {
-			v := inboxVault(t)
+			v := testVault(t)
 			write(t, v, "h.md", content)
 			// A wrong hash must still report ownership first.
 			_, err := v.Update("hermes", "h.md", "wrong", "x", appendOnly, testNow)
@@ -176,21 +179,39 @@ func TestUpdateHumanNote(t *testing.T) {
 	}
 }
 
-func TestUpdateOtherAgentsNote(t *testing.T) {
-	v := inboxVault(t)
-	content := "---\nauthor: claude-code\n---\nbody\n"
-	write(t, v, "o.md", content)
+func TestAgentNotesAreSharedByAgents(t *testing.T) {
+	v := testVault(t)
+	write(t, v, "o.md", "---\nauthor: claude-code\ncreated: x\nupdated: x\ntags: []\n---\nbody\n")
 	_, h, _ := v.Read("o.md")
-	if _, err := v.Update("hermes", "o.md", h, "x", false, testNow); !errors.Is(err, ErrNotOwner) {
-		t.Fatalf("err = %v", err)
+	if _, err := v.Update("hermes", "o.md", h, "new\n", false, testNow); err != nil {
+		t.Fatalf("update: %v", err)
 	}
-	if readFile(t, v, "o.md") != content {
+	n, h, _ := v.Read("o.md")
+	if n.Author() != "claude-code" || string(n.Body) != "new\n" {
+		t.Fatalf("author %q body %q", n.Author(), n.Body)
+	}
+	if err := v.Move("hermes", "o.md", "moved.md", h); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+}
+
+func TestCallerMustBeAnAgent(t *testing.T) {
+	v := testVault(t)
+	write(t, v, "mine.md", "---\nauthor: alice\n---\nbody\n")
+	_, h, _ := v.Read("mine.md")
+	if _, err := v.Update("alice", "mine.md", h, "x", false, testNow); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("update err = %v", err)
+	}
+	if err := v.Move("alice", "mine.md", "yours.md", h); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("move err = %v", err)
+	}
+	if readFile(t, v, "mine.md") != "---\nauthor: alice\n---\nbody\n" {
 		t.Fatal("file changed")
 	}
 }
 
 func TestUpdateStaleHash(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "n.md", ownNote)
 	_, h, _ := v.Read("n.md")
 	human := ownNote + "human edit\n"
@@ -204,14 +225,14 @@ func TestUpdateStaleHash(t *testing.T) {
 }
 
 func TestUpdateMissing(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	if _, err := v.Update("hermes", "nope.md", "h", "x", false, testNow); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestUpdateKeepsFileMode(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "n.md", ownNote)
 	p := filepath.Join(v.Root, "n.md")
 	if err := os.Chmod(p, 0o640); err != nil {
@@ -228,7 +249,7 @@ func TestUpdateKeepsFileMode(t *testing.T) {
 }
 
 func TestMoveOwnNote(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "a.md", ownNote)
 	_, h, _ := v.Read("a.md")
 	if err := v.Move("hermes", "a.md", "new/dir/b.md", h); err != nil {
@@ -243,7 +264,7 @@ func TestMoveOwnNote(t *testing.T) {
 }
 
 func TestMoveRefusesExistingTarget(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "a.md", ownNote)
 	write(t, v, "b.md", "human")
 	_, h, _ := v.Read("a.md")
@@ -256,7 +277,7 @@ func TestMoveRefusesExistingTarget(t *testing.T) {
 }
 
 func TestMoveHumanNote(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "a.md", "plain\n")
 	_, h, _ := v.Read("a.md")
 	if err := v.Move("hermes", "a.md", "b.md", h); !errors.Is(err, ErrNotOwner) {
@@ -268,7 +289,7 @@ func TestMoveHumanNote(t *testing.T) {
 }
 
 func TestMoveRefusals(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "a.md", ownNote)
 	_, h, _ := v.Read("a.md")
 	for to, want := range map[string]error{
@@ -289,7 +310,7 @@ func TestMoveRefusals(t *testing.T) {
 }
 
 func TestAtomicWrite(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	rel, h, err := v.Create("hermes", CreateInput{Title: "Idea"}, testNow)
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +325,7 @@ func TestAtomicWrite(t *testing.T) {
 }
 
 func TestConflicts(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "a.md", "x")
 	write(t, v, "sub/a.sync-conflict-20261208-123456-ABCDEFG.md", "y")
 	write(t, v, ".obsidian/a.sync-conflict-20261208-123456-ABCDEFG.md", "z")
@@ -319,7 +340,7 @@ func TestConflicts(t *testing.T) {
 }
 
 func TestCreateNoClobberOnRace(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	v.beforeMove = func(abs string) { os.WriteFile(abs, []byte("human"), 0o644) }
 	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea"}, testNow); !errors.Is(err, ErrExists) {
 		t.Fatalf("err = %v", err)
@@ -333,7 +354,7 @@ func TestCreateNoClobberOnRace(t *testing.T) {
 }
 
 func TestMoveNoClobberOnRace(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "a.md", ownNote)
 	_, h, _ := v.Read("a.md")
 	v.beforeMove = func(abs string) { os.WriteFile(abs, []byte("human"), 0o644) }
@@ -346,7 +367,7 @@ func TestMoveNoClobberOnRace(t *testing.T) {
 }
 
 func TestTimestampsDropFractionalSeconds(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	frac := testNow.Add(414868885 * time.Nanosecond)
 	rel, h, err := v.Create("hermes", CreateInput{Title: "Idea"}, frac)
 	if err != nil {
@@ -364,7 +385,7 @@ func TestTimestampsDropFractionalSeconds(t *testing.T) {
 }
 
 func TestSymlinkedNoteIsRefused(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "agent.md", ownNote)
 	if err := os.Symlink("agent.md", filepath.Join(v.Root, "alias.md")); err != nil {
 		t.Fatal(err)
@@ -388,7 +409,7 @@ func TestSymlinkedNoteIsRefused(t *testing.T) {
 }
 
 func TestUpdateNoteWhoseClosingFenceEndsFile(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	write(t, v, "n.md", "---\nauthor: hermes\n---")
 	_, h, _ := v.Read("n.md")
 	if _, err := v.Update("hermes", "n.md", h, "hello", false, testNow); err != nil {
@@ -401,7 +422,7 @@ func TestUpdateNoteWhoseClosingFenceEndsFile(t *testing.T) {
 }
 
 func TestCreateInFolder(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	rel, _, err := v.Create("hermes", CreateInput{Title: "Garden Plan", Body: "x", Folder: "Projects/Garden"}, testNow)
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +433,7 @@ func TestCreateInFolder(t *testing.T) {
 }
 
 func TestCreateFolderOutsideVaultRefused(t *testing.T) {
-	v := inboxVault(t)
+	v := testVault(t)
 	for _, f := range []string{"../escape", ".obsidian", "a/../../b", "/abs", "Inbox/.trash"} {
 		if _, _, err := v.Create("hermes", CreateInput{Title: "T", Body: "x", Folder: f}, testNow); !errors.Is(err, ErrOutside) && !errors.Is(err, ErrIgnored) {
 			t.Errorf("folder %q: err = %v, want ErrOutside or ErrIgnored", f, err)
