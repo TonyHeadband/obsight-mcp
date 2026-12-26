@@ -8,8 +8,8 @@ An MCP server that lets people and AI agents share one Obsidian-compatible Markd
 ## Why
 
 Agents are good at writing notes, and bad at leaving yours alone. obsight-mcp gives each agent its own
-token and identity, records who wrote every note in its front matter, and lets an agent change only
-the notes it wrote. Nothing is ever deleted through it.
+token and identity, records who wrote every note in its front matter, and lets agents change only
+the notes agents wrote. Nothing is ever deleted through it.
 
 It works on a plain folder of `.md` files, so it doesn't need Obsidian running. Sync the folder to your
 devices however you like (Syncthing, for example) and keep writing in Obsidian as usual.
@@ -19,8 +19,9 @@ devices however you like (Syncthing, for example) and keep writing in Obsidian a
 - **Read and write through MCP** (streamable HTTP, a Bearer token per agent): search, read, list,
   create, edit, move.
 - **Authorship:** every note carries `author:` in its front matter, set by the server from the
-  agent's token. A note without an author belongs to a human.
-- **Ownership:** an agent edits or moves only its own notes, and only the version it last read.
+  agent's token. A note whose author is not a configured agent belongs to a person.
+- **Ownership:** an agent edits or moves only notes that any configured agent wrote, and only the
+  version it last read.
 - **Hindsight indexing (optional):** a `hindsight:` front matter field sends each note to a
   knowledge bank (stored as written, no LLM), a memory bank (facts extracted for agents to
   recall), or nowhere. One `search` tool covers both banks.
@@ -74,7 +75,7 @@ tags: []
 
 | Key | Meaning |
 |---|---|
-| `author` | Who wrote the note. The server sets it from the agent's token. A note with no `author` (or no front matter, or front matter that fails to parse) belongs to a human. |
+| `author` | Who wrote the note. The server sets it from the agent's token. A note whose `author` is not a configured agent (no author, no front matter, a person's name, an unknown name) belongs to a person. |
 | `created` | When the note was created (RFC 3339). |
 | `updated` | When an agent last changed it. The server sets it on every agent edit. |
 | `source` | Free text: where the content came from (`obsidian`, `telegram`, ...). Agents default to `mcp`. |
@@ -87,7 +88,10 @@ left alone on `update_note` and `move_note`.
 ## Ownership rules
 
 - The author always comes from the Bearer token, never from a tool argument.
-- An agent edits or moves only notes whose `author` is its own name. Human notes are read-only to agents.
+- An agent edits or moves only notes whose `author` is a configured agent. Notes with no author, a
+  person's name or an unknown name are read-only to agents.
+- A person lends a note by setting its `author` to an agent name, and takes it back by restoring
+  their own. Agents cannot change `author`: an update only touches `updated`.
 - `update_note` and `move_note` need the `hash` returned by `read_note`. If the note changed since, the
   call is refused and the agent must read it again, so a person's edit is always seen first.
 - `create_note` never overwrites an existing path.
@@ -102,9 +106,9 @@ left alone on `update_note` and `move_note`.
 | `search` | `query`, `in?` (`knowledge`, `memory` or `both`), `tags?`, `author?`, `limit?` | Searches Hindsight when configured, else plain text over the vault. |
 | `read_note` | `path` | Returns the full text with front matter, the `hash`, and the author. |
 | `list_notes` | `folder?` | Lists paths, titles, authors and updated times. |
-| `create_note` | `title`, `body`, `folder?` or `path?`, `tags?`, `hindsight?`, `source?` | Creates a note authored by the calling agent. With `folder` (or neither), the file name is a slug of the title; `path` sets it exactly. Passing both is refused. |
-| `update_note` | `path`, `expected_hash`, `body`, `append?` | Replaces or appends to a note the agent wrote. |
-| `move_note` | `from`, `to`, `expected_hash` | Moves or renames a note the agent wrote. |
+| `create_note` | `title`, `body`, `folder` or `path` (one is required), `tags?`, `hindsight?`, `source?` | Creates a note authored by the calling agent. With `folder`, the file name is a slug of the title; `path` sets it exactly. Passing both is refused, and so is passing neither. |
+| `update_note` | `path`, `expected_hash`, `body`, `append?` | Replaces or appends to a note an agent wrote. |
+| `move_note` | `from`, `to`, `expected_hash` | Moves or renames a note an agent wrote. |
 | `list_conflicts` | none | Lists sync conflict copies (`*.sync-conflict-*`) and the note each belongs to. |
 
 ## Agent guidance
@@ -129,7 +133,6 @@ Environment variables:
 | `OBSIGHT_VAULT_DIR` | required | Path to the vault folder. |
 | `OBSIGHT_CONFIG` | required | Path to the YAML config file (below). |
 | `OBSIGHT_LISTEN` | `:8080` | Address to listen on. |
-| `OBSIGHT_DEFAULT_FOLDER` | `Inbox` | Folder for new notes created without a path. |
 | `OBSIGHT_STATE_FILE` | `$XDG_STATE_HOME/obsight-mcp/state.json`, else `$HOME/.local/state/obsight-mcp/state.json` | Indexer state (path to content hash). Must be outside the vault so it never syncs. |
 | `OBSIGHT_HINDSIGHT_URL` | unset | Hindsight base URL. Unset turns the indexer off. |
 | `OBSIGHT_HINDSIGHT_API_KEY` | unset | Hindsight API key. |

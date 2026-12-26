@@ -8,7 +8,7 @@ license: MIT
 
 The `obsight` MCP server gives you a folder of Markdown notes (an Obsidian vault) that people also
 write in. Notes record their author (people's notes show as `human`). You can read every note outside
-the ignored folders, create notes, and change only the notes you wrote. The server sends its rules
+the ignored folders, create notes, and change the notes agents wrote. The server sends its rules
 when you connect; this skill is about using it well.
 
 ## Look before you answer
@@ -31,12 +31,13 @@ down, `search` first:
 "Note this", "save this idea", "write this down", "add it to my notes" → `create_note`:
 
 ```json
-{"title": "Drip irrigation for the raised beds", "body": "Timer at 6am, 10 minutes...", "folder": "Inbox", "tags": ["garden"]}
+{"title": "Drip irrigation for the raised beds", "body": "Timer at 6am, 10 minutes...", "folder": "Projects/Garden", "tags": ["garden"]}
 ```
 
 - A short, specific title: it becomes the file name and the first heading.
 - Put the content in `body` as Markdown. Keep the user's words; tidy, don't rewrite.
-- `folder` or an exact `path`, never both. Without either, the note goes to the vault's default folder.
+- `folder` or an exact `path`, never both. Without either the call fails: pick the folder the note
+  belongs to, and ask the user when you cannot tell.
 - `hindsight`:
   - `memory` for durable facts the user wants agents to remember (preferences, decisions).
   - `none` to keep a note out of search. Other agents can still list and read it; truly private notes
@@ -44,11 +45,13 @@ down, `search` first:
   - Leave it out otherwise.
 - Set `source` to where it came from (`telegram`, `chat`, `email`...).
 
-## Change only your own notes
+## Change agent-owned notes
 
-- Notes written by people, or by other agents, are read-only to you. Create a new note instead, or
-  tell the user what you would change.
-- To change one of yours:
+- Edit or move a note only when its author is an agent. Notes written by people are read-only to you:
+  create a new note instead, or tell the user what you would change.
+- A person lends a note by setting its `author` to an agent name. When you finish editing a lent note,
+  tell them to set the author back.
+- To change one:
   1. `read_note`.
   2. `update_note` with `expected_hash` set to the hash it returned (`"append": true` to add to the end).
   3. If the server says the note changed since you read it, read it again and redo the change: the

@@ -23,6 +23,7 @@ How to use it:
 
 Rules the server enforces:
 - You can edit or move a note only when its author is an agent. A note with no author, or with a person's name, belongs to a person and is read-only to you: create a new note or tell the user what you would change.
+- A person lends a note by setting its author to an agent name. When you finish editing a lent note, tell the owner to set the author back.
 - create_note and move_note never overwrite an existing note.
 - You cannot delete notes. If something should go, tell the user.
 `, author)
