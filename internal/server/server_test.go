@@ -37,7 +37,7 @@ type env struct {
 func setup(t *testing.T, tweaks ...func(*config.Config)) env {
 	t.Helper()
 	root := t.TempDir()
-	v, err := vault.New(root, nil, "Inbox")
+	v, err := vault.New(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestToolList(t *testing.T) {
 func TestCreateSetsAuthorFromToken(t *testing.T) {
 	e := setup(t)
 	cs := e.connect(t, "tok-hermes")
-	res := call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "text"})
+	res := call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "text", "folder": "Inbox"})
 	m := structured(t, res)
 	if m["path"] != "Inbox/idea.md" {
 		t.Fatalf("path = %v", m["path"])
@@ -211,7 +211,7 @@ func TestUpdateHumanNoteRefused(t *testing.T) {
 func TestStaleUpdateRefused(t *testing.T) {
 	e := setup(t)
 	cs := e.connect(t, "tok-hermes")
-	structured(t, call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "text"}))
+	structured(t, call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "text", "folder": "Inbox"}))
 	res := call(t, cs, "update_note", map[string]any{"path": "Inbox/idea.md", "expected_hash": "deadbeef", "body": "x"})
 	if !res.IsError || !strings.Contains(text(res), "read_note") {
 		t.Fatalf("got %v %q", res.IsError, text(res))
@@ -232,13 +232,14 @@ func TestAgentsShareAgentNotes(t *testing.T) {
 func TestErrorsAreToolResults(t *testing.T) {
 	e := setup(t)
 	cs := e.connect(t, "tok-hermes")
-	structured(t, call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "t"}))
+	structured(t, call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "t", "folder": "Inbox"}))
 	cases := []struct {
 		tool string
 		args map[string]any
 		want string
 	}{
-		{"create_note", map[string]any{"title": "Idea", "body": "t"}, "pass a different title, folder or path"},
+		{"create_note", map[string]any{"title": "Idea", "body": "t", "folder": "Inbox"}, "pass a different title, folder or path"},
+		{"create_note", map[string]any{"title": "a", "body": "t"}, "choose the folder this note belongs to"},
 		{"create_note", map[string]any{"title": "a", "body": "t", "path": "Inbox/idea.md"}, "a note already exists at Inbox/idea.md"},
 		{"create_note", map[string]any{"title": "a", "body": "t", "path": "../x.md"}, "path not allowed: ../x.md"},
 		{"create_note", map[string]any{"title": "a", "body": "t", "path": ".obsidian/x.md"}, "path not allowed: .obsidian/x.md"},
@@ -258,7 +259,7 @@ func TestErrorsAreToolResults(t *testing.T) {
 func TestMoveListSearchConflicts(t *testing.T) {
 	e := setup(t)
 	cs := e.connect(t, "tok-hermes")
-	hash := structured(t, call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "pineapple", "tags": []string{"fruit"}}))["hash"]
+	hash := structured(t, call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "pineapple", "tags": []string{"fruit"}, "folder": "Inbox"}))["hash"]
 	structured(t, call(t, cs, "move_note", map[string]any{"from": "Inbox/idea.md", "to": "Area/idea.md", "expected_hash": hash}))
 	notes := structured(t, call(t, cs, "list_notes", map[string]any{}))["notes"].([]any)
 	if len(notes) != 1 || notes[0].(map[string]any)["path"] != "Area/idea.md" || notes[0].(map[string]any)["author"] != "hermes" {
@@ -305,7 +306,7 @@ func TestSessionNotUsableWithOtherToken(t *testing.T) {
 	}
 	post("tok-hermes", sid, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 
-	call := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_note","arguments":{"title":"Stolen","body":"x"}}}`
+	call := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_note","arguments":{"title":"Stolen","body":"x","folder":"Inbox"}}}`
 	resp := post("tok-claude", sid, call)
 	if resp.StatusCode/100 == 2 {
 		t.Fatalf("session accepted with another agent's token: status %d", resp.StatusCode)
@@ -336,7 +337,7 @@ func TestServerInstructions(t *testing.T) {
 	ins := cs.InitializeResult().Instructions
 	for _, want := range []string{
 		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete", "only when its author is an agent",
-		"Inbox/", "Memory/ → memory", "Private/ → none", "search",
+		"Without a folder or path the call fails", "Memory/ → memory", "Private/ → none", "search",
 	} {
 		if !strings.Contains(ins, want) {
 			t.Errorf("instructions missing %q:\n%s", want, ins)
@@ -431,5 +432,22 @@ func TestCreateFolderSlashes(t *testing.T) {
 	r := call(t, cs, "create_note", map[string]any{"title": "B", "body": "x", "folder": "/abs"})
 	if !r.IsError || !strings.Contains(text(r), "not allowed") {
 		t.Fatalf("leading slash should be refused like path: %v %q", r.IsError, text(r))
+	}
+}
+
+func TestCreateWithoutFolderRefused(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	for _, args := range []map[string]any{
+		{"title": "Idea", "body": "text"},
+		{"title": "Idea", "body": "text", "folder": "   "},
+	} {
+		res := call(t, cs, "create_note", args)
+		if !res.IsError || !strings.Contains(text(res), "choose the folder this note belongs to, or an exact path; ask the user when you cannot tell") {
+			t.Errorf("%v: got %v %q", args, res.IsError, text(res))
+		}
+	}
+	if entries, _ := os.ReadDir(e.root); len(entries) != 0 {
+		t.Errorf("files written: %v", entries)
 	}
 }

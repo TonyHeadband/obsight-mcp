@@ -15,7 +15,7 @@ var testNow = time.Date(2026, 12, 8, 10, 30, 0, 0, time.FixedZone("x", 3600))
 
 func testVault(t *testing.T) *Vault {
 	t.Helper()
-	v, err := New(t.TempDir(), nil, "Inbox")
+	v, err := New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func readFile(t *testing.T, v *Vault, rel string) string {
 
 func TestCreateWritesFrontMatter(t *testing.T) {
 	v := testVault(t)
-	rel, hash, err := v.Create("hermes", CreateInput{Title: "Idea", Body: "text"}, testNow)
+	rel, hash, err := v.Create("hermes", CreateInput{Title: "Idea", Body: "text", Folder: "Inbox"}, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,15 +75,15 @@ func TestCreateOptionalFields(t *testing.T) {
 
 func TestCreateSlug(t *testing.T) {
 	v := testVault(t)
-	rel, _, err := v.Create("a", CreateInput{Title: "  Café: Ünï  -- plan!! "}, testNow)
+	rel, _, err := v.Create("a", CreateInput{Title: "  Café: Ünï  -- plan!! ", Folder: "Inbox"}, testNow)
 	if err != nil || rel != "Inbox/café-ünï-plan.md" {
 		t.Fatalf("rel=%q err=%v", rel, err)
 	}
-	rel, _, err = v.Create("a", CreateInput{Title: "!!!"}, testNow)
+	rel, _, err = v.Create("a", CreateInput{Title: "!!!", Folder: "Inbox"}, testNow)
 	if err != nil || rel != "Inbox/note-20261208-103000.md" {
 		t.Fatalf("rel=%q err=%v", rel, err)
 	}
-	rel, _, err = v.Create("a", CreateInput{Title: strings.Repeat("x", 200)}, testNow)
+	rel, _, err = v.Create("a", CreateInput{Title: strings.Repeat("x", 200), Folder: "Inbox"}, testNow)
 	if err != nil || len(rel) != len("Inbox/")+80+3 {
 		t.Fatalf("rel=%q err=%v", rel, err)
 	}
@@ -92,7 +92,7 @@ func TestCreateSlug(t *testing.T) {
 func TestCreateRefusesExisting(t *testing.T) {
 	v := testVault(t)
 	write(t, v, "Inbox/idea.md", "human")
-	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea"}, testNow); !errors.Is(err, ErrExists) {
+	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea", Folder: "Inbox"}, testNow); !errors.Is(err, ErrExists) {
 		t.Fatalf("err = %v", err)
 	}
 	if readFile(t, v, "Inbox/idea.md") != "human" {
@@ -311,7 +311,7 @@ func TestMoveRefusals(t *testing.T) {
 
 func TestAtomicWrite(t *testing.T) {
 	v := testVault(t)
-	rel, h, err := v.Create("hermes", CreateInput{Title: "Idea"}, testNow)
+	rel, h, err := v.Create("hermes", CreateInput{Title: "Idea", Folder: "Inbox"}, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestConflicts(t *testing.T) {
 func TestCreateNoClobberOnRace(t *testing.T) {
 	v := testVault(t)
 	v.beforeMove = func(abs string) { os.WriteFile(abs, []byte("human"), 0o644) }
-	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea"}, testNow); !errors.Is(err, ErrExists) {
+	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea", Folder: "Inbox"}, testNow); !errors.Is(err, ErrExists) {
 		t.Fatalf("err = %v", err)
 	}
 	if readFile(t, v, "Inbox/idea.md") != "human" {
@@ -369,7 +369,7 @@ func TestMoveNoClobberOnRace(t *testing.T) {
 func TestTimestampsDropFractionalSeconds(t *testing.T) {
 	v := testVault(t)
 	frac := testNow.Add(414868885 * time.Nanosecond)
-	rel, h, err := v.Create("hermes", CreateInput{Title: "Idea"}, frac)
+	rel, h, err := v.Create("hermes", CreateInput{Title: "Idea", Folder: "Inbox"}, frac)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,5 +438,15 @@ func TestCreateFolderOutsideVaultRefused(t *testing.T) {
 		if _, _, err := v.Create("hermes", CreateInput{Title: "T", Body: "x", Folder: f}, testNow); !errors.Is(err, ErrOutside) && !errors.Is(err, ErrIgnored) {
 			t.Errorf("folder %q: err = %v, want ErrOutside or ErrIgnored", f, err)
 		}
+	}
+}
+
+func TestCreateNeedsFolderOrPath(t *testing.T) {
+	v := testVault(t)
+	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea"}, testNow); !errors.Is(err, ErrNoTarget) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea", Folder: "   "}, testNow); !errors.Is(err, ErrNoTarget) {
+		t.Fatalf("whitespace folder: err = %v", err)
 	}
 }

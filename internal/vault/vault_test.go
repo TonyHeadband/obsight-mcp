@@ -11,7 +11,7 @@ import (
 
 func newVault(t *testing.T) *Vault {
 	t.Helper()
-	v, err := New(t.TempDir(), nil, "")
+	v, err := New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func write(t *testing.T, v *Vault, rel, content string) {
 }
 
 func TestNewRequiresExistingRoot(t *testing.T) {
-	if _, err := New(filepath.Join(t.TempDir(), "missing"), nil, ""); err == nil {
+	if _, err := New(filepath.Join(t.TempDir(), "missing"), nil); err == nil {
 		t.Fatal("expected error for missing root")
 	}
 }
@@ -66,7 +66,7 @@ func TestResolveRejects(t *testing.T) {
 }
 
 func TestExtraIgnore(t *testing.T) {
-	v, err := New(t.TempDir(), []string{"private/", "*.secret.md"}, "")
+	v, err := New(t.TempDir(), []string{"private/", "*.secret.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestWalkSkipsDirVanishingMidWalk(t *testing.T) {
 }
 
 func TestIgnorePatternWithInnerSlashIsPathPrefix(t *testing.T) {
-	v, err := New(t.TempDir(), []string{"Private/Journal/"}, "")
+	v, err := New(t.TempDir(), []string{"Private/Journal/"})
 	if err != nil {
 		t.Fatal(err)
 	}

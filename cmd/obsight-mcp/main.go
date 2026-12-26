@@ -40,7 +40,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	v, err := vault.New(cfg.VaultDir, cfg.Ignore, cfg.DefaultFolder)
+	v, err := vault.New(cfg.VaultDir, cfg.Ignore)
 	if err != nil {
 		return err
 	}

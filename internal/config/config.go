@@ -23,11 +23,11 @@ type HindsightConfig struct {
 }
 
 type Config struct {
-	VaultDir, Listen, StateFile, DefaultFolder string
-	Hindsight                                  *HindsightConfig  // nil when OBSIGHT_HINDSIGHT_URL is unset
-	Agents                                     map[string]string // token -> author
-	FolderDefaults                             map[string]note.Kind
-	Ignore                                     []string
+	VaultDir, Listen, StateFile string
+	Hindsight                   *HindsightConfig  // nil when OBSIGHT_HINDSIGHT_URL is unset
+	Agents                      map[string]string // token -> author
+	FolderDefaults              map[string]note.Kind
+	Ignore                      []string
 }
 
 type fileConfig struct {
@@ -53,10 +53,9 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 
 	c := &Config{
-		VaultDir:      vault,
-		Listen:        orDefault(getenv("OBSIGHT_LISTEN"), ":8080"),
-		DefaultFolder: orDefault(getenv("OBSIGHT_DEFAULT_FOLDER"), "Inbox"),
-		StateFile:     getenv("OBSIGHT_STATE_FILE"),
+		VaultDir:  vault,
+		Listen:    orDefault(getenv("OBSIGHT_LISTEN"), ":8080"),
+		StateFile: getenv("OBSIGHT_STATE_FILE"),
 	}
 	if c.StateFile == "" {
 		base := getenv("XDG_STATE_HOME")

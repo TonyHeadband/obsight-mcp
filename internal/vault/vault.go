@@ -18,9 +18,8 @@ import (
 )
 
 type Vault struct {
-	Root          string
-	Ignore        []string
-	DefaultFolder string
+	Root   string
+	Ignore []string
 
 	// AgentNames holds the names that count as agents. A note whose author is
 	// one of them is agent-owned; every other note belongs to a person.
@@ -39,7 +38,7 @@ type Entry struct {
 
 // New requires root to exist and stores it with symlinks resolved so that
 // containment checks compare like with like.
-func New(root string, extraIgnore []string, defaultFolder string) (*Vault, error) {
+func New(root string, extraIgnore []string) (*Vault, error) {
 	real, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return nil, fmt.Errorf("vault folder %q is not readable; check the path: %w", root, err)
@@ -52,7 +51,7 @@ func New(root string, extraIgnore []string, defaultFolder string) (*Vault, error
 		return nil, fmt.Errorf("vault path %q is not a folder; point it at the vault directory", root)
 	}
 	ignore := append(append([]string{}, DefaultIgnore...), extraIgnore...)
-	return &Vault{Root: real, Ignore: ignore, DefaultFolder: defaultFolder}, nil
+	return &Vault{Root: real, Ignore: ignore}, nil
 }
 
 // Read returns the parsed note and the SHA-256 of its exact bytes.

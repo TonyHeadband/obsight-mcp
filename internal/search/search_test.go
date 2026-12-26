@@ -49,7 +49,7 @@ func newVault(t *testing.T, files map[string]string) *vault.Vault {
 			t.Fatal(err)
 		}
 	}
-	v, err := vault.New(dir, nil, "Inbox")
+	v, err := vault.New(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

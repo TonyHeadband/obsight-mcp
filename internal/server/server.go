@@ -59,7 +59,7 @@ func New(cfg *config.Config, v *vault.Vault, s *search.Searcher, now func() time
 		if _, ok := handlers[author]; ok {
 			continue
 		}
-		srv := newMCPServer(&app{v: v, s: s, now: now, author: author}, instructions(author, v.DefaultFolder, cfg.FolderDefaults, cfg.Hindsight != nil), cfg.Hindsight != nil)
+		srv := newMCPServer(&app{v: v, s: s, now: now, author: author}, instructions(author, cfg.FolderDefaults, cfg.Hindsight != nil), cfg.Hindsight != nil)
 		handlers[author] = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{SessionTimeout: sessionTimeout})
 	}
 
@@ -153,8 +153,8 @@ type listOut struct {
 type createIn struct {
 	Title     string   `json:"title" jsonschema:"note title; becomes the first heading"`
 	Body      string   `json:"body" jsonschema:"Markdown body"`
-	Folder    string   `json:"folder,omitempty" jsonschema:"vault-relative folder for the note, e.g. Inbox or Projects/Garden; the file name is a slug of the title. Use this or path, not both"`
-	Path      string   `json:"path,omitempty" jsonschema:"exact vault-relative .md path, e.g. Projects/garden-plan.md. Use this or folder, not both"`
+	Folder    string   `json:"folder,omitempty" jsonschema:"vault-relative folder for the note, e.g. Projects/Garden; the file name is a slug of the title. Required unless path is given"`
+	Path      string   `json:"path,omitempty" jsonschema:"exact vault-relative .md path, e.g. Projects/garden-plan.md. Required unless folder is given"`
 	Tags      []string `json:"tags,omitempty"`
 	Hindsight string   `json:"hindsight,omitempty" jsonschema:"knowledge, memory or none; defaults by folder"`
 	Source    string   `json:"source,omitempty" jsonschema:"where the content came from (default mcp)"`
@@ -207,18 +207,18 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "obsight-mcp", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
 	mcp.AddTool(srv, &mcp.Tool{Name: "search", Description: searchDesc}, recoverTool("search", a.search))
 	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a note's full text, its author, and the hash you must pass as expected_hash to update_note or move_note. " +
-		`Example: {"path": "Inbox/idea.md"}.`}, recoverTool("read", a.read))
+		`Example: {"path": "Projects/garden-plan.md"}.`}, recoverTool("read", a.read))
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_notes", Description: "List notes (path, title, author, updated), optionally under one folder, sub-folders included. " +
 		`Example: {"folder": "Projects"}.`}, recoverTool("list", a.list))
-	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a new note written by you; the server sets author and timestamps. " +
-		"It never overwrites: if the path exists, pick another title or path. Choose a folder, or an exact path, not both. " +
-		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Inbox", "tags": ["garden"]}.`}, recoverTool("create", a.create))
+	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a new note written by you; the server sets author and timestamps. Pass folder or path; without either the call fails. " +
+		"It never overwrites: if the path exists, pick another title or path. " +
+		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Projects/Garden", "tags": ["garden"]}.`}, recoverTool("create", a.create))
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace the body of, or append to, a note. Edits only notes an agent wrote; " +
 		"call read_note first and pass its hash as expected_hash. If the note changed since, read it again and retry. " +
-		`Example: {"path": "Inbox/idea.md", "expected_hash": "<hash from read_note>", "body": "More detail.", "append": true}.`}, recoverTool("update", a.update))
+		`Example: {"path": "Projects/garden-plan.md", "expected_hash": "<hash from read_note>", "body": "More detail.", "append": true}.`}, recoverTool("update", a.update))
 	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note an agent wrote. Call read_note first and pass its hash as expected_hash; " +
 		"never overwrites an existing note. " +
-		`Example: {"from": "Inbox/idea.md", "to": "Projects/idea.md", "expected_hash": "<hash>"}.`}, recoverTool("move", a.move))
+		`Example: {"from": "Projects/garden-plan.md", "to": "Archive/garden-plan.md", "expected_hash": "<hash>"}.`}, recoverTool("move", a.move))
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_conflicts", Description: "List sync conflict copies (two devices edited a note at once) and the note each belongs to. " +
 		"Tell the user about them; you cannot resolve them."}, recoverTool("conflicts", a.conflicts))
 	return srv
@@ -253,6 +253,8 @@ func (a *app) fail(op, p string, err error) error {
 		return fmt.Errorf("no folder at %s; check the path", p)
 	case errors.Is(err, vault.ErrNotFound):
 		return fmt.Errorf("no note at %s; check the path", p)
+	case errors.Is(err, vault.ErrNoTarget):
+		return err
 	}
 	slog.Error("tool failed", "tool", op, "author", a.author, "err", err)
 	return errors.New(internalError)

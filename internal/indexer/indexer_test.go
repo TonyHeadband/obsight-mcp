@@ -91,7 +91,7 @@ func setup(t *testing.T, defaults map[string]note.Kind) *env {
 	if err := os.MkdirAll(filepath.Join(dir, "vault"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	v, err := vault.New(filepath.Join(dir, "vault"), nil, "Inbox")
+	v, err := vault.New(filepath.Join(dir, "vault"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestIgnoredNeverIndexed(t *testing.T) {
 
 func TestStateOutsideVault(t *testing.T) {
 	dir := t.TempDir()
-	v, err := vault.New(dir, nil, "Inbox")
+	v, err := vault.New(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

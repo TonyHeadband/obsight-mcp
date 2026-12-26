@@ -12,20 +12,20 @@ import (
 // learns the vault's rules and this vault's conventions without any per-agent setup. indexed says
 // whether Hindsight is configured: without it there is no semantic search and no memory extraction,
 // and the text must not promise either.
-func instructions(author, defaultFolder string, folderDefaults map[string]note.Kind, indexed bool) string {
+func instructions(author string, folderDefaults map[string]note.Kind, indexed bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `This server is a shared Markdown notes vault (Obsidian-compatible) used by people and agents. You write as %q.
 
 How to use it:
 - Before answering about the user's ideas, plans, projects or notes, call search and cite the note paths you used.
-- To save something the user asks you to keep ("note this", "save this idea"), call create_note with a clear title. Without a folder or path it goes to %s/.
+- To save something the user asks you keep ("note this", "save this idea"), call create_note with a clear title and the folder the note belongs to: the project's or topic's folder. Without a folder or path the call fails. When you cannot tell where a note belongs, ask the user once.
 - To change a note: read_note first, then update_note (or move_note) with expected_hash set to the hash read_note returned. If the note changed since, read it again and retry.
 
 Rules the server enforces:
 - You can edit or move a note only when its author is an agent. A note with no author, or with a person's name, belongs to a person and is read-only to you: create a new note or tell the user what you would change.
 - create_note and move_note never overwrite an existing note.
 - You cannot delete notes. If something should go, tell the user.
-`, author, strings.Trim(defaultFolder, "/"))
+`, author)
 
 	if indexed {
 		b.WriteString(`

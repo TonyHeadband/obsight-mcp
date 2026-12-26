@@ -24,7 +24,7 @@ func (auth) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestShutdownWithConnectedClient(t *testing.T) {
-	v, err := vault.New(t.TempDir(), nil, "Inbox")
+	v, err := vault.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

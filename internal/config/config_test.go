@@ -44,8 +44,8 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != ":8080" || c.DefaultFolder != "Inbox" {
-		t.Errorf("listen/default folder: %q %q", c.Listen, c.DefaultFolder)
+	if c.Listen != ":8080" {
+		t.Errorf("listen: %q", c.Listen)
 	}
 	if want := filepath.Join(f.dir, "state", "obsight-mcp", "state.json"); c.StateFile != want {
 		t.Errorf("state file %q want %q", c.StateFile, want)
@@ -238,5 +238,17 @@ func TestConfigErrorsNeverEchoValues(t *testing.T) {
 	_, err := newFixture(t, "ignore: tok-SECRET-xyz\n").load()
 	if err == nil || !strings.Contains(err.Error(), "key ignore") {
 		t.Errorf("wrong-type error should name the key: %v", err)
+	}
+}
+
+func TestDefaultFolderEnvIgnored(t *testing.T) {
+	f := newFixture(t, oneAgent)
+	f.env["OBSIGHT_DEFAULT_FOLDER"] = "Inbox"
+	c, err := f.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Agents["secret-1"] != "hermes" {
+		t.Errorf("agents %v", c.Agents)
 	}
 }

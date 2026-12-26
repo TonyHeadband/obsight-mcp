@@ -25,10 +25,11 @@ var (
 	ErrStale    = errors.New("note changed since you read it; read it again")
 	ErrNotFound = errors.New("no note at that path; check the path")
 	ErrNoFolder = errors.New("no folder at that path; check the path")
+	ErrNoTarget = errors.New("choose the folder this note belongs to, or an exact path; ask the user when you cannot tell")
 )
 
 type CreateInput struct {
-	// Path wins; without it the note goes to Folder (or DefaultFolder) under a slug of Title.
+	// Path wins; without it the note goes to Folder under a slug of Title.
 	Path, Folder, Title, Body, Source string
 	Tags                              []string
 	Hindsight                         note.Kind
@@ -74,9 +75,9 @@ func slug(title string, now time.Time) string {
 func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash string, err error) {
 	rel = in.Path
 	if rel == "" {
-		folder := in.Folder
+		folder := strings.TrimSpace(in.Folder)
 		if folder == "" {
-			folder = v.DefaultFolder
+			return "", "", ErrNoTarget
 		}
 		rel = path.Join(folder, slug(in.Title, now)+".md")
 	}
