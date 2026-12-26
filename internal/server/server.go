@@ -213,10 +213,10 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a new note written by you; the server sets author and timestamps. " +
 		"It never overwrites: if the path exists, pick another title or path. Choose a folder, or an exact path, not both. " +
 		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Inbox", "tags": ["garden"]}.`}, recoverTool("create", a.create))
-	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace the body of, or append to, a note. Edits only notes you wrote; " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace the body of, or append to, a note. Edits only notes an agent wrote; " +
 		"call read_note first and pass its hash as expected_hash. If the note changed since, read it again and retry. " +
 		`Example: {"path": "Inbox/idea.md", "expected_hash": "<hash from read_note>", "body": "More detail.", "append": true}.`}, recoverTool("update", a.update))
-	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note you wrote. Call read_note first and pass its hash as expected_hash; " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note an agent wrote. Call read_note first and pass its hash as expected_hash; " +
 		"never overwrites an existing note. " +
 		`Example: {"from": "Inbox/idea.md", "to": "Projects/idea.md", "expected_hash": "<hash>"}.`}, recoverTool("move", a.move))
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_conflicts", Description: "List sync conflict copies (two devices edited a note at once) and the note each belongs to. " +
@@ -242,7 +242,7 @@ func recoverTool[In, Out any](name string, h mcp.ToolHandlerFor[In, Out]) mcp.To
 func (a *app) fail(op, p string, err error) error {
 	switch {
 	case errors.Is(err, vault.ErrNotOwner):
-		return fmt.Errorf("this note was not written by you (author: %s); create a new note instead", a.authorOf(p))
+		return fmt.Errorf("this note belongs to a person (author: %s); to let an agent edit it, the owner sets its author to an agent name and sets it back afterwards", a.authorOf(p))
 	case errors.Is(err, vault.ErrStale):
 		return errors.New("note changed since you read it; call read_note and try again")
 	case errors.Is(err, vault.ErrExists):

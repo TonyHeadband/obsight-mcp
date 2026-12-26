@@ -22,7 +22,7 @@ How to use it:
 - To change a note: read_note first, then update_note (or move_note) with expected_hash set to the hash read_note returned. If the note changed since, read it again and retry.
 
 Rules the server enforces:
-- You can edit or move only notes you wrote. Notes whose author is "human" or another name are read-only to you: create a new note or tell the user what you would change.
+- You can edit or move a note only when its author is an agent. A note with no author, or with a person's name, belongs to a person and is read-only to you: create a new note or tell the user what you would change.
 - create_note and move_note never overwrite an existing note.
 - You cannot delete notes. If something should go, tell the user.
 `, author, strings.Trim(defaultFolder, "/"))

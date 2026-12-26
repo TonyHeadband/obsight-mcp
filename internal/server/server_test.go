@@ -203,7 +203,7 @@ func TestUpdateHumanNoteRefused(t *testing.T) {
 		t.Fatalf("author = %v", m["author"])
 	}
 	res := call(t, cs, "update_note", map[string]any{"path": "mine.md", "expected_hash": m["hash"], "body": "x"})
-	if !res.IsError || !strings.Contains(text(res), "not written by you (author: human)") {
+	if !res.IsError || !strings.Contains(text(res), "belongs to a person (author: human)") || !strings.Contains(text(res), "sets its author to an agent name") {
 		t.Fatalf("got %v %q", res.IsError, text(res))
 	}
 }
@@ -335,7 +335,7 @@ func TestServerInstructions(t *testing.T) {
 	cs := setup(t, indexed).connect(t, "tok-hermes")
 	ins := cs.InitializeResult().Instructions
 	for _, want := range []string{
-		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete",
+		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete", "only when its author is an agent",
 		"Inbox/", "Memory/ → memory", "Private/ → none", "search",
 	} {
 		if !strings.Contains(ins, want) {
@@ -377,8 +377,8 @@ func TestToolDescriptionsCarryRules(t *testing.T) {
 		"search":      {"before answering"},
 		"read_note":   {"hash"},
 		"create_note": {"folder", "never overwrites"},
-		"update_note": {"read_note", "expected_hash", "only notes you wrote"},
-		"move_note":   {"read_note", "expected_hash"},
+		"update_note": {"read_note", "expected_hash", "an agent wrote"},
+		"move_note":   {"read_note", "expected_hash", "an agent wrote"},
 	}
 	for tool, wants := range checks {
 		for _, w := range wants {
