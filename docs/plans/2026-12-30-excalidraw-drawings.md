@@ -1549,9 +1549,11 @@ Expected: PASS.
 
 - [ ] **Step 2: Ask the owner to publish**
 
-Say: "main needs the ownership-and-filing commits pushed first, then this branch merged and
-pushed, and a tag; the release workflow builds the image from a `v*` tag." Push and tag only on
-their word.
+Both changes ship together, once, after this branch is built. Say: "main holds the
+ownership-and-filing commits; this branch merges on top, and one tag releases both. The release
+workflow builds the image from a `v*` tag, and the tag message and the GitHub release name the two
+breaking changes of the notes work (no default folder, shared agent ownership) and the drawings."
+Push and tag only on their word. Nothing deploys before this step.
 
 - [ ] **Step 3: Wait for the image, point the deployment at it**
 
