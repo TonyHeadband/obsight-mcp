@@ -1014,7 +1014,7 @@ git commit -m "excalidraw: expand new elements and merge into stored ones withou
   - `type File struct` with `func Parse(raw []byte) (File, error)`, `func (f File) Envelope() Envelope`,
     `func (f File) Note() note.Note`, `func (f *File) Set(env Envelope, now time.Time) error`,
     `func (f File) Render() []byte`.
-  - `func New(frontMatter []byte, env Envelope) []byte` — `frontMatter` is the marshalled YAML
+  - `func New(frontMatter []byte, env Envelope) ([]byte, error)` — compresses first and refuses a scene that does not encode; `frontMatter` is the marshalled YAML
     without its fences.
 
 - [ ] **Step 1: Write the failing tests**
@@ -1261,7 +1261,7 @@ func TestCreateDrawingPathRules(t *testing.T) {
 
 func TestUpdateDrawingOwnershipAndHash(t *testing.T) {
 	v := testVault(t)
-	raw := excalidraw.New([]byte("author: alice\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n"), env(t))
+	raw, _ := excalidraw.New([]byte("author: alice\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n"), env(t))
 	if err := os.WriteFile(filepath.Join(v.Root, "mine.excalidraw.md"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1330,7 +1330,7 @@ Expected: FAIL — undefined: `DrawingInput`.
 - `frontMatter` gains `Excalidraw string yaml:"excalidraw-plugin,omitempty"`, last.
 - `CreateDrawing`: the path rules of `Create` (`folder` or `path`, `ErrNoTarget`, `clean`,
   `Resolve`), then `ErrDrawingName` unless the path ends in `.excalidraw.md`; `tags` is
-  `["excalidraw", …]`; `excalidraw.New` builds the bytes; `writeNew`.
+  `["excalidraw", …]`; `excalidraw.New` builds the bytes and its error propagates; `writeNew`.
 - `ReadDrawing`: `Resolve`, read, `excalidraw.Parse`; `ErrNoDrawing` and `ErrBrokenDrawing` pass
   through.
 - `UpdateDrawing`: `owned()` first (ownership, then hash, on the file's bytes), then `apply`,
@@ -1435,7 +1435,7 @@ func TestReadNoteOnPluginSavedDrawing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := excalidraw.New([]byte("author: claude-code\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n"), env)
+	raw, _ := excalidraw.New([]byte("author: claude-code\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n"), env)
 	if err := os.MkdirAll(filepath.Join(e.root, "Excalidraw"), 0o755); err != nil {
 		t.Fatal(err)
 	}
