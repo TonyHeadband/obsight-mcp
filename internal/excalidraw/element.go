@@ -26,6 +26,9 @@ type Point struct {
 	Y float64 `json:"y"`
 }
 
+// ptr is f as the optional number an Element field holds.
+func ptr(f float64) *float64 { return &f }
+
 // Element is one element of a drawing as an agent sends and reads it. Every
 // field but Type is optional: a number is a pointer so that 0 is not mistaken
 // for omitted, and on a stored element a field left out is not changed. The

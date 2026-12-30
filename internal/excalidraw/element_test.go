@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-func ptr(f float64) *float64 { return &f }
-
 func TestPalette(t *testing.T) {
 	want := map[string]string{
 		"black": "#1e1e1e", "white": "#ffffff", "gray": "#868e96", "brown": "#846358",
