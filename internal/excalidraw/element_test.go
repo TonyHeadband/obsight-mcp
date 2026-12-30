@@ -9,16 +9,28 @@ import (
 func ptr(f float64) *float64 { return &f }
 
 func TestPalette(t *testing.T) {
-	for _, name := range []string{"black", "white", "gray", "brown", "red", "pink", "orange", "yellow", "green", "cyan", "blue", "purple"} {
-		if hex, ok := HexColor(name); !ok || len(hex) != 7 || hex[0] != '#' {
-			t.Errorf("%s: %q %v", name, hex, ok)
+	want := map[string]string{
+		"black": "#1e1e1e", "white": "#ffffff", "gray": "#868e96", "brown": "#846358",
+		"red": "#e03131", "pink": "#e64980", "orange": "#f76707", "yellow": "#f59f00",
+		"green": "#2f9e44", "cyan": "#0c8599", "blue": "#1971c2", "purple": "#6741d9",
+	}
+	if !reflect.DeepEqual(Palette, want) {
+		t.Errorf("palette %v, want %v", Palette, want)
+	}
+	for name, hex := range want {
+		if got, ok := HexColor(name); !ok || got != hex {
+			t.Errorf("%s: %q %v, want %s", name, got, ok, hex)
 		}
 	}
-	if hex, ok := HexColor("#E03131"); !ok || hex != "#e03131" {
-		t.Errorf("hex passthrough: %q %v", hex, ok)
+	for _, name := range []string{"red", "Red", "RED", "#E03131", "#e03131"} {
+		if hex, ok := HexColor(name); !ok || hex != "#e03131" {
+			t.Errorf("%s in any case: %q %v, want #e03131", name, hex, ok)
+		}
 	}
-	if _, ok := HexColor("teal"); ok {
-		t.Error("teal is not a name")
+	for _, name := range []string{"teal", "", "#e0313", "#GGGGGG", "#e03131z"} {
+		if hex, ok := HexColor(name); ok {
+			t.Errorf("%q is not a colour: %q", name, hex)
+		}
 	}
 }
 
@@ -33,6 +45,9 @@ func TestValidate(t *testing.T) {
 		{"ok", []Element{shape, {Type: "arrow", From: "a", To: "b"}, {ID: "b", Type: "ellipse"}}, DirRight, ""},
 		{"ok points", []Element{{Type: "line", FromPoint: &Point{1, 2}, ToPoint: &Point{3, 4}}}, "", ""},
 		{"ok mixed ends", []Element{shape, {Type: "arrow", From: "a", ToPoint: &Point{3, 4}}}, "", ""},
+		{"both kinds of end", []Element{shape, {Type: "arrow", From: "a", FromPoint: &Point{1, 1}, ToPoint: &Point{3, 4}}}, "", "an end is an element or a point, not both"},
+		{"both kinds of to end", []Element{shape, {Type: "arrow", FromPoint: &Point{1, 1}, To: "a", ToPoint: &Point{3, 4}}}, "", "an end is an element or a point, not both"},
+		{"both kinds of end on a stored connector", []Element{{ID: "a9", Type: "arrow", From: "r1", FromPoint: &Point{1, 1}}}, "", "an end is an element or a point, not both"},
 		{"ok down", []Element{shape}, DirDown, ""},
 		{"ok half size", []Element{{Type: "ellipse", Width: ptr(0.5)}}, "", ""},
 		{"unknown type", []Element{{Type: "blob"}}, "", `unknown type "blob"; use rectangle, ellipse, diamond, text, arrow or line`},
@@ -47,7 +62,7 @@ func TestValidate(t *testing.T) {
 		{"to stored shape", []Element{{Type: "arrow", FromPoint: &Point{0, 0}, To: "r1"}}, "", ""},
 		{"duplicate id", []Element{shape, shape}, "", `duplicate id "a"`},
 		{"colour", []Element{{Type: "text", Text: "x", Color: "teal"}}, "", `unknown colour "teal"; use a name or #rrggbb`},
-		{"fill colour", []Element{{Type: "rectangle", Fill: "transparent"}}, "", `unknown colour "transparent"; use a name or #rrggbb`},
+		{"fill", []Element{{Type: "rectangle", Fill: "transparent"}}, "", `unknown fill "transparent"; use a name, #rrggbb or none`},
 		{"fill none", []Element{{Type: "rectangle", Fill: "none"}}, "", ""},
 		{"stroke", []Element{{Type: "text", Text: "x", Stroke: "wavy"}}, "", `unknown stroke "wavy"; use solid, dashed or dotted`},
 		{"arrows", []Element{{Type: "arrow", FromPoint: &Point{0, 0}, ToPoint: &Point{1, 1}, Arrows: "both!"}}, "", `unknown arrows "both!"; use end, start, both or none`},

@@ -75,15 +75,16 @@ var Palette = map[string]string{
 }
 
 // HexColor is the #rrggbb behind a colour of the vocabulary: a name of the
-// Palette, or a hex value in any case, returned in lower case. The bool is
-// false for anything else.
+// Palette or a hex value, each in any case, returned in lower case. The bool
+// is false for anything else.
 func HexColor(name string) (string, bool) {
+	name = strings.ToLower(name)
 	if v, ok := Palette[name]; ok {
 		return v, true
 	}
 	if len(name) == 7 && name[0] == '#' {
 		if _, err := hex.DecodeString(name[1:]); err == nil {
-			return strings.ToLower(name), true
+			return name, true
 		}
 	}
 	return "", false
@@ -96,12 +97,12 @@ type ValidationError struct{ Msg string }
 func (e *ValidationError) Error() string { return e.Msg }
 
 // Validate refuses what an agent cannot draw, and returns nil when everything
-// is within the vocabulary: every connector's ends name a shape or a text, in
-// the request or among the stored elements. known maps each stored element's
-// id to its Excalidraw type, or to boundText when it is the text of another
-// element; it is nil on create. A stored element keeps its type, and a stored
-// connector sent without an end keeps the stored one. The first refusal ends
-// the check.
+// is within the vocabulary: every connector's ends each name an element or a
+// point, never both, and an element named is a shape or a text, in the request
+// or among the stored ones. known maps each stored element's id to its
+// Excalidraw type, or to boundText when it is the text of another element; it
+// is nil on create. A stored element keeps its type, and a stored connector
+// sent without an end keeps the stored one. The first refusal ends the check.
 func Validate(els []Element, dir string, known map[string]string) error {
 	if dir != "" && dir != DirRight && dir != DirDown {
 		return &ValidationError{Msg: fmt.Sprintf("unknown direction %q; use right or down", dir)}
@@ -134,8 +135,11 @@ func (e Element) check(known map[string]string, seen map[string]bool) error {
 			}
 		}
 	}
-	if c := e.badColour(); c != "" {
-		return &ValidationError{Msg: fmt.Sprintf("unknown colour %q; use a name or #rrggbb", c)}
+	if !isColour(e.Color) {
+		return &ValidationError{Msg: fmt.Sprintf("unknown colour %q; use a name or #rrggbb", e.Color)}
+	}
+	if !isFill(e.Fill) {
+		return &ValidationError{Msg: fmt.Sprintf("unknown fill %q; use a name, #rrggbb or none", e.Fill)}
 	}
 	if e.Stroke != "" && !slices.Contains([]string{"solid", "dashed", "dotted"}, e.Stroke) {
 		return &ValidationError{Msg: fmt.Sprintf("unknown stroke %q; use solid, dashed or dotted", e.Stroke)}
@@ -156,8 +160,9 @@ func (e Element) check(known map[string]string, seen map[string]bool) error {
 }
 
 // checkEnds is Validate's part for connectors: one that is not stored needs
-// both ends, and every end naming an element must find a shape or a text,
-// among the request's elements first and then the stored ones.
+// both ends; no end may name an element and a point at once; and every end
+// naming an element must find a shape or a text, among the request's elements
+// first and then the stored ones.
 func checkEnds(els []Element, known map[string]string) error {
 	request := map[string]string{}
 	for _, e := range els {
@@ -166,11 +171,14 @@ func checkEnds(els []Element, known map[string]string) error {
 		}
 	}
 	for _, e := range els {
-		if !e.IsConnector() || e.stored(known) {
+		if !e.IsConnector() {
 			continue
 		}
-		if (e.From == "" && e.FromPoint == nil) || (e.To == "" && e.ToPoint == nil) {
+		if !e.stored(known) && ((e.From == "" && e.FromPoint == nil) || (e.To == "" && e.ToPoint == nil)) {
 			return &ValidationError{Msg: "an arrow or line needs from and to, or from_point and to_point"}
+		}
+		if (e.From != "" && e.FromPoint != nil) || (e.To != "" && e.ToPoint != nil) {
+			return &ValidationError{Msg: "an end is an element or a point, not both"}
 		}
 	}
 	for _, e := range els {
@@ -209,19 +217,19 @@ func (e Element) ref() string {
 	return e.Type + " " + strconv.Quote(e.ID)
 }
 
-// badColour is the first of e's colours outside the vocabulary, or "".
-func (e Element) badColour() string {
-	if e.Color != "" {
-		if _, ok := HexColor(e.Color); !ok {
-			return e.Color
-		}
+// isColour reports whether c is within the vocabulary or left out.
+func isColour(c string) bool {
+	if c == "" {
+		return true
 	}
-	if e.Fill != "" && e.Fill != "none" {
-		if _, ok := HexColor(e.Fill); !ok {
-			return e.Fill
-		}
-	}
-	return ""
+	_, ok := HexColor(c)
+	return ok
+}
+
+// isFill reports whether c is within the vocabulary for a fill: a colour, or
+// none for no fill.
+func isFill(c string) bool {
+	return c == "none" || isColour(c)
 }
 
 // inVocabulary reports whether t is a type an agent can send.
