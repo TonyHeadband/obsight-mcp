@@ -55,7 +55,7 @@ complete tool.
 
 ## Constraints
 
-- Obsidian Excalidraw plugin 2.23.2 in the live vault, drawings in `Excalidraw/`. The plugin reads
+- Obsidian Excalidraw plugin 2.30.1 in the live vault, drawings in `Excalidraw/`. The plugin reads
   a scene from a `json` block or a `compressed-json` block (`LZString.compressToBase64`). Its
   "compress" setting is on, which is also its default. On opening a file whose form disagrees with
   the setting it marks the file dirty, and its autosave rewrites it about a minute later with no
@@ -170,7 +170,7 @@ excalidraw-plugin: parsed
 # Excalidraw Data
 
 ## Text Elements
-<one line per text element: its text, then ^ and its id>
+<one line per text element, a blank line after each: its text, then ^ and its id>
 %%
 ## Drawing
 ```compressed-json

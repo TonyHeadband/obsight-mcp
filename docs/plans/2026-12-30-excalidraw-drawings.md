@@ -36,9 +36,9 @@ overwrite) and gains three drawing methods; the `server` package gains `create_d
 - The server writes only the compressed form: `## Drawing` then a `compressed-json` block holding
   `LZString.compressToBase64` of the scene, 256 characters per line with a blank line between. It
   reads both that and a `json` block.
-- The scene's `source` is `https://github.com/zsviczian/obsidian-excalidraw-plugin/releases/tag2.23.2`
-  (what the plugin writes; a `source` without a version gets legacy text wrap). Task 5 confirms it
-  against the reference drawing.
+- The scene's `source` is `https://github.com/zsviczian/obsidian-excalidraw-plugin/releases/tag/2.30.1`
+  (what the plugin in the live vault writes; a `source` without a version gets legacy text wrap).
+  Task 5 confirms it against the reference drawing.
 - The front matter of a drawing is the notes' keys in their order, then `excalidraw-plugin: parsed`.
   `tags` starts with `excalidraw`.
 - The vocabulary: types `rectangle`, `ellipse`, `diamond`, `text`, `arrow`, `line`; colours by name
@@ -535,7 +535,7 @@ git commit -m "excalidraw: lay unpositioned elements out along the arrows"
   - `func Role(raw Raw) string` — the element's type, with `-bound` for text that has a
     `containerId` and `-elbow` for a connector with `elbowed` true.
   - `const Source`, `var DefaultAppState map[string]any`, `const DefaultFontFamily = 5`,
-    `DefaultFontSize = 20`, `ShapeStrokeWidth = 2`, `TextStrokeWidth = 1` (Task 5 confirms each
+    `DefaultFontSize = 20`, `ShapeStrokeWidth = 2`, `TextStrokeWidth = 2` (Task 5 confirms each
     against the reference).
   - `func NewEnvelope(elements []Raw) Envelope` — type `excalidraw`, version 2, `Source`,
     `DefaultAppState`, empty `Files`.
@@ -549,19 +549,23 @@ git commit -m "excalidraw: lay unpositioned elements out along the arrows"
     `from_point`/`to_point` (the last point plus `x`, `y`); `arrows` from the arrowheads; `route`
     `elbow` when `elbowed` is true, else `curved` when `roundness` is set, else `straight`; an
     element of another type is `id`, `type` and its box; `isDeleted` elements are skipped.
-  - `func ReferenceKeySets() map[string][]string` — the sorted keys of each element in
-    `testdata/reference.json`, by `Role`.
+  - `func ReferenceKeySets() map[string][]string` — the sorted keys of the first element of each
+    role in `testdata/reference.json`, by `Role`. Roles: `rectangle`, `ellipse`, `diamond`, `text`,
+    `text-bound`, `arrow`, `arrow-elbow`, `line`, `stickynote`.
 
 - [ ] **Step 1: Get the reference drawing**
 
-Ask the owner for the path of the reference drawing in the vault (a `*.excalidraw.md` under
-`Excalidraw/`, saved by the plugin, with a rectangle with text, an ellipse, a diamond, a standalone
-text, an arrow between two shapes, an arrow with a label, an elbow arrow and two grouped shapes).
-Wait for it. Decompress its block with `Decompress` (a throwaway `go run` under `/tmp/opencode`),
-and write `testdata/reference.json` with: the envelope's `source`; its `appState` without
-`scrollX`, `scrollY`, `zoom` and `activeTool`; and the elements named above, each with the text
-element bound to it. Nothing else: no strokes, no other content of the owner's. Note the exact form
-of a line under `## Text Elements` in the reference file; Task 7 writes the same.
+The owner saved it: `/mnt/storage/Obsidian/Atlas-vault/Test/Drawing 2026-12-30 12.55.36.excalidraw.md`
+(plugin 2.30.1, compressed). Decompress its block with `Decompress` (a throwaway `go run` under
+`/tmp/opencode`) and write `testdata/reference.json` with: the envelope's `source`; its `appState`
+without `scrollX`, `scrollY`, `zoom`, `activeTool`, `inputDevice`, `showHints`,
+`currentStrokeOptions`, `colorTopPicks` and `fontTopPicks`; and these elements, nothing else of
+the owner's: `CkYToOGB` (rectangle, grouped), `8FpfPe6L` (standalone text, in that group),
+`fQIxEBJr` (rectangle), `7lXoK5dk` (ellipse) with `j3qyTwTt` (its text), `chzD3uEm` (diamond),
+`0wQYRrRX` (standalone text), `Zb9OdtdH` (arrow from the rectangle to the ellipse) with `6nlmZgug`
+(its label), `wgnd4TcQ` (curved arrow), `qPSS8BFQ` (elbow arrow), `si1PkHn3DuwequTekAWQG` (line),
+`miD369C7` (sticky note, a type outside the vocabulary) with `obnjyUTH` (its text). The file's
+`## Text Elements` lines are `text ^id`, a blank line after each; Task 7 writes the same.
 
 - [ ] **Step 2: Write the failing test**
 
@@ -588,15 +592,24 @@ func TestReference(t *testing.T) {
 	if env.Source != Source || env.Version != 2 || env.Type != "excalidraw" {
 		t.Fatalf("reference envelope: %+v", env)
 	}
-	// Pinned from the reference: every key of each role, so Task 6 writes what the plugin writes.
+	// Pinned from the reference (plugin 2.30.1): every key of each role, so Task 6 writes what the plugin writes.
+	const (
+		kShape = "angle,backgroundColor,boundElements,created,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,roughness,roundness,seed,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
+		kText  = "angle,autoResize,backgroundColor,baseFontSize,boundElements,containerId,created,fillStyle,fontFamily,fontSize,frameId,groupIds,hasTextLink,height,id,index,isDeleted,labelPosition,lineHeight,locked,opacity,originalText,rawText,roughness,roundness,seed,strokeColor,strokeStyle,strokeWidth,text,textAlign,type,updated,version,versionNonce,verticalAlign,width,x,y"
+		kArrow = "angle,backgroundColor,boundElements,created,elbowed,endArrowhead,endBinding,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,points,roughness,roundness,seed,startArrowhead,startBinding,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
+		kElbow = "angle,backgroundColor,boundElements,created,elbowed,endArrowhead,endBinding,endIsSpecial,fillStyle,fixedSegments,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,points,roughness,roundness,seed,startArrowhead,startIsSpecial,startBinding,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
+		kLine  = "angle,backgroundColor,boundElements,created,endArrowhead,endBinding,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,points,polygon,roughness,roundness,seed,startArrowhead,startBinding,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
+	)
 	want := map[string]string{
-		"rectangle": "<paste the sorted keys of the reference's rectangle>",
-		"ellipse":   "<paste>",
-		"diamond":   "<paste>",
-		"text":      "<paste: the standalone text>",
-		"text-bound": "<paste: the text inside the rectangle>",
-		"arrow":     "<paste: the bound arrow>",
-		"arrow-elbow": "<paste>",
+		"rectangle": kShape,
+		"ellipse":   "angle,arc,backgroundColor,boundElements,created,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,roughness,roundness,seed,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y",
+		"diamond":   kShape,
+		"text":      kText,
+		"text-bound": kText,
+		"arrow":     kArrow,
+		"arrow-elbow": kElbow,
+		"line":      kLine,
+		"stickynote": "angle,backgroundColor,baseHeight,boundElements,created,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,roughness,roundness,seed,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y",
 	}
 	keys := ReferenceKeySets()
 	for role, w := range want {
@@ -604,9 +617,9 @@ func TestReference(t *testing.T) {
 			t.Errorf("%s keys:\n got %s\nwant %s", role, got, w)
 		}
 	}
-	if DefaultFontFamily != 5 || DefaultFontSize != 20 || ShapeStrokeWidth != 2 || TextStrokeWidth != 1 ||
-		DefaultAppState["currentItemFontFamily"] != float64(5) {
-		t.Errorf("constants disagree with the reference: %d %d %d %d %v", DefaultFontFamily, DefaultFontSize, ShapeStrokeWidth, TextStrokeWidth, DefaultAppState["currentItemFontFamily"])
+	if DefaultFontFamily != 5 || DefaultFontSize != 20 || ShapeStrokeWidth != 2 || TextStrokeWidth != 2 ||
+		DefaultAppState["currentItemFontFamily"] != float64(5) || DefaultAppState["scrollX"] != nil {
+		t.Errorf("constants disagree with the reference: %d %d %d %d %v", DefaultFontFamily, DefaultFontSize, ShapeStrokeWidth, TextStrokeWidth, DefaultAppState)
 	}
 }
 
@@ -615,12 +628,35 @@ func TestSimplifyReference(t *testing.T) {
 	for _, e := range Simplify(mustParse(t, readFile(t, "testdata/reference.json"))) {
 		byID[e.ID] = e
 	}
-	// Pinned from the reference: one assertion per element, e.g.
-	//   byID["<rectangle id>"] has Type "rectangle", Text "<its text>", Fill ""
-	//   the bound arrow: From "<shape id>", To "<shape id>", Arrows "end", Route "straight"
-	//   the labelled arrow: Text "<label>"; the elbow arrow: Route "elbow"
-	//   the grouped pair: equal Group; the standalone text: From "" and Text "<its text>"
-	//   a colour outside the names comes back as "#rrggbb"
+	rect, grouped := byID["CkYToOGB"], byID["8FpfPe6L"]
+	if rect.Type != "rectangle" || rect.Text != "" || rect.Color != "black" || rect.Fill != "" || rect.Group == "" || rect.Group != grouped.Group || grouped.Text != "testing" {
+		t.Errorf("grouped rectangle and text: %+v %+v", rect, grouped)
+	}
+	if ell := byID["7lXoK5dk"]; ell.Type != "ellipse" || ell.Text != "testing" || ell.FontSize == nil || *ell.FontSize != 20 {
+		t.Errorf("ellipse with its text: %+v", ell)
+	}
+	if s := byID["0wQYRrRX"]; s.Type != "text" || s.Text != "asdasd" || s.From != "" {
+		t.Errorf("standalone text: %+v", s)
+	}
+	if a := byID["Zb9OdtdH"]; a.Type != "arrow" || a.From != "CkYToOGB" || a.To != "7lXoK5dk" || a.Text != "connect" || a.Arrows != "end" || a.Route != "curved" {
+		t.Errorf("labelled arrow: %+v", a)
+	}
+	if a := byID["qPSS8BFQ"]; a.Route != "elbow" || a.From != "fQIxEBJr" || a.To != "chzD3uEm" || a.Text != "" {
+		t.Errorf("elbow arrow: %+v", a)
+	}
+	if l := byID["si1PkHn3DuwequTekAWQG"]; l.Type != "line" || l.FromPoint.X != -61.94140625 || l.ToPoint.Y != -443.8671875 || l.Arrows != "none" || l.Route != "straight" {
+		t.Errorf("free line: %+v", l)
+	}
+	if s := byID["miD369C7"]; s.Type != "stickynote" || s.Text != "" || *s.Width != 296.359375 || byID["obnjyUTH"] != (Element{}) {
+		t.Errorf("a sticky note is reported as id, type and box only, its text not at all: %+v", s)
+	}
+}
+
+func TestSimplifyHexColour(t *testing.T) {
+	env := Envelope{Elements: []Raw{{"id": "x", "type": "rectangle", "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "strokeColor": "#123456", "backgroundColor": "transparent", "isDeleted": false}}}
+	if els := Simplify(env); len(els) != 1 || els[0].Color != "#123456" || els[0].Fill != "" {
+		t.Errorf("%+v", els)
+	}
 }
 ```
 
@@ -912,17 +948,22 @@ Expected: FAIL — undefined: `Build`.
 3. Position: `Layout(in, opt.Direction, Simplify(stored))`.
 4. New elements (an `id` that matches no stored element) become raw elements with the reference's
    key set per role (`TestBuildExpandsStructures` pins it): a random 20-character id from
-   `[A-Za-z0-9]`, random `seed` and `versionNonce`, `version` 1, `updated` `now` in milliseconds,
-   `isDeleted` false, the constants for font, size and stroke widths, `fillStyle` `solid`,
-   `roughness` 1, `roundness` `{type: 3}` for a rectangle and `{type: 2}` for ellipse, diamond and
-   a curved connector, `null` for a straight or elbow one, `index` left out (Excalidraw assigns
-   it on load). A shape's text is a text element bound through `containerId` and `boundElements`,
-   wrapped with `Wrap`, centred in the shape; a connector's label likewise, centred on its middle
-   point. Connectors carry `points` `[[0,0],[dx,dy]]` from the ends `Layout` filled
-   (`x`, `y` is the start; an elbow: three segments through the midpoint),
-   `startBinding`/`endBinding` `{elementId, focus: 0, gap: 1}` for bound ends and `null`
-   for free ones, arrowheads from `arrows`, `elbowed` for `elbow`. Elements sharing a `group`
-   share one random group id in `groupIds`.
+   `[A-Za-z0-9]`, random `seed` and `versionNonce`, `version` 1, `created` and `updated` `now` in
+   milliseconds, `isDeleted` false, the constants for font, size and stroke widths, `fillStyle`
+   `solid`, `roughness` 1, `roundness` `{type: 3}` for a rectangle and `{type: 2}` for ellipse,
+   diamond and a curved connector, `null` for a straight or elbow one, `index` left out
+   (Excalidraw assigns it on load). A shape's text is a text element bound through `containerId`
+   and `boundElements`, with the reference's text keys (`rawText`, `baseFontSize` null,
+   `hasTextLink` false, `labelPosition` null, `autoResize` true, `textAlign` `center` in a shape or
+   on a connector and `left` when standalone, `verticalAlign` `middle` or `top`), wrapped with
+   `Wrap`, centred in the shape; a connector's label likewise, centred on its middle point.
+   Connectors carry `points` `[[0,0],[dx,dy]]` from the ends `Layout` filled (`x`, `y` is the
+   start; an elbow: three segments through the midpoint), `startBinding`/`endBinding`
+   `{elementId, mode: "orbit", fixedPoint: [fx, fy]}` for bound ends, the facing side's middle as
+   fractions of the shape (`[1, 0.5]` right, `[0, 0.5]` left, `[0.5, 1]` bottom, `[0.5, 0]` top),
+   and `null` for free ends; arrowheads from `arrows`; `elbowed` on arrows, with `fixedSegments`,
+   `startIsSpecial` and `endIsSpecial` null when `elbow`; `polygon` false on lines. Elements
+   sharing a `group` share one random group id in `groupIds`.
 5. Stored elements matched by `id` are copied and take only the fields sent: colours, stroke,
    font size (with a re-wrap), text (re-wrapped to the stored box, or to the text when standalone),
    ends (re-bound), arrowheads, route, group, size (re-wrap and recentre), position (shift the
@@ -991,7 +1032,7 @@ func block(env Envelope) string { // the plugin's drawing section, as a string
 
 func TestNewFileLayout(t *testing.T) {
 	env := oneBox(t)
-	want := "---\n" + fm + "---\n# Excalidraw Data\n\n## Text Elements\nBox ^" + textID(env) + "\n%%\n" + block(env) + "\n"
+	want := "---\n" + fm + "---\n# Excalidraw Data\n\n## Text Elements\nBox ^" + textID(env) + "\n\n%%\n" + block(env) + "\n"
 	if got := string(New([]byte(fm), env)); got != want {
 		t.Fatalf("file:\n%q\nwant:\n%q", got, want)
 	}
@@ -1021,7 +1062,7 @@ func TestParseRoundTrip(t *testing.T) {
 func TestParsePluginFile(t *testing.T) {
 	// As the plugin writes it: blank lines in the front matter, a banner, an unknown key, no trailing newline.
 	env := oneBox(t)
-	raw := "---\n\nexcalidraw-plugin: parsed\ntags: [excalidraw]\nauthor: hermes\nzzz: 1\n\n---\n==⚠  Switch to EXCALIDRAW VIEW ⚠==\n\n\n# Excalidraw Data\n\n## Text Elements\nBox ^" + textID(env) + "\n%%\n" + block(env)
+	raw := "---\n\nexcalidraw-plugin: parsed\ntags: [excalidraw]\nauthor: hermes\nzzz: 1\n\n---\n==⚠  Switch to EXCALIDRAW VIEW ⚠==\n\n\n# Excalidraw Data\n\n## Text Elements\nBox ^" + textID(env) + "\n\n%%\n" + block(env)
 	f, err := Parse([]byte(raw))
 	if err != nil || len(f.Envelope().Elements) != 2 || f.Note().Author() != "hermes" {
 		t.Fatalf("plugin file: %v, author %q", err, f.Note().Author())
@@ -1095,11 +1136,12 @@ Expected: FAIL — undefined: `New`, `Parse`.
   fenced block under `## Drawing` with the language `json` holds the scene; `compressed-json` goes
   through `Decompress`. No such block: `ErrNoDrawing`. The block does not decode: `ErrBrokenDrawing`.
 - `New` and `Render` write, in order: `---`, the front matter, `---`, `pre`, `# Excalidraw Data`,
-  a blank line, `## Text Elements`, one line per text element in scene order (`text` with newlines
-  as `\n`, a space, `^`, the id; the reference file's form, if it differs, wins), `%%`, `## Drawing`,
-  the `compressed-json` block in `SplitCompressed` lines joined by a blank line, `%%`, a newline.
-  Sections of the plugin's other than Text Elements and Drawing (`## Element Links`,
-  `## Embedded Files`), when present in a stored file, are kept verbatim between them.
+  a blank line, `## Text Elements`, one line per text element in scene order with a blank line
+  after each (`text` with newlines as `\n`, a space, `^`, the id — the reference file's form),
+  `%%`, `## Drawing`, the `compressed-json` block in `SplitCompressed` lines joined by a blank
+  line, `%%`, a newline. Sections of the plugin's other than Text Elements and Drawing
+  (`## Element Links`, `## Embedded Files`), when present in a stored file, are kept verbatim
+  between them.
 - `Set`: `n.Set("updated", now.Truncate(time.Second))`, and `n.Set("excalidraw-plugin", "parsed")`
   when the key is missing; the body is `pre` plus the sections of the new envelope.
 
