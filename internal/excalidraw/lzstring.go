@@ -1,6 +1,3 @@
-// Package excalidraw owns the Obsidian Excalidraw plugin's .excalidraw.md
-// format: the compressed scene, the agent-facing elements and the Markdown
-// file around them.
 package excalidraw
 
 import (
@@ -206,7 +203,9 @@ func newLzBitReader(s string) *lzBitReader {
 }
 
 // readBits reads n bits. Padding, a character outside the alphabet and the
-// end of the input all read as zeros, as they do in lz-string.
+// end of the input all read as zeros, as they do in lz-string 1.5.0, where
+// getBaseValue answers undefined for an unknown character and the bit
+// operations take that for 0.
 func (r *lzBitReader) readBits(n int) int {
 	bits := 0
 	for power := 1; power < 1<<n; power <<= 1 {
