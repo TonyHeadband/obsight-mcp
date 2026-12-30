@@ -69,17 +69,40 @@ func TestLayoutAnchorsOnStored(t *testing.T) {
 }
 
 func TestLayoutCycle(t *testing.T) {
+	// p marks the scene: dropped to the loose row, a and b would sit below it at y 280. As ranks they sit beside each other at the top.
 	done := make(chan []Element, 1)
 	go func() {
-		done <- Layout([]Element{sized("a"), sized("b"), arrow("a", "b"), arrow("b", "a")}, DirRight, nil)
+		done <- Layout([]Element{sized("a"), sized("b"), arrow("a", "b"), arrow("b", "a"), shape("p", 1000, 100)}, DirRight, nil)
 	}()
 	select {
 	case got := <-done:
-		if x, _ := at(t, got, "b"); x != 280 {
-			t.Errorf("b at x %v, want 280", x)
+		for id, want := range map[string][2]float64{"a": {0, 0}, "b": {280, 0}, "p": {1000, 100}} {
+			if x, y := at(t, got, id); x != want[0] || y != want[1] {
+				t.Errorf("%s at %v %v, want %v", id, x, y, want)
+			}
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("layout does not end on a cycle")
+	}
+}
+
+func TestLayoutCycleAnchorsOnStored(t *testing.T) {
+	// A new element in a cycle with a stored one goes after it: the stored element starts the cycle, as it anchors what it points at.
+	got := Layout([]Element{sized("b"), arrow("a", "b"), arrow("b", "a")}, DirRight, []Element{shape("a", 1000, 100)})
+	if x, y := at(t, got, "b"); x != 1280 || y != 100 {
+		t.Errorf("b at %v %v, want 1280 100", x, y)
+	}
+}
+
+func TestLayoutStacksPastPositioned(t *testing.T) {
+	// c shares the rank of the stored b: it starts in b's column, 40 below b, not on it. down is the mirror: 40 to the right of b's width.
+	stored := []Element{shape("a", 0, 0), shape("b", 500, 0), {ID: "k", Type: "arrow", From: "a", To: "b"}}
+	if x, y := at(t, Layout([]Element{sized("c"), arrow("a", "c")}, DirRight, stored), "c"); x != 500 || y != 140 {
+		t.Errorf("right: c at %v %v, want 500 140", x, y)
+	}
+	stored = []Element{shape("a", 0, 0), shape("b", 0, 500), {ID: "k", Type: "arrow", From: "a", To: "b"}}
+	if x, y := at(t, Layout([]Element{sized("c"), arrow("a", "c")}, DirDown, stored), "c"); x != 240 || y != 500 {
+		t.Errorf("down: c at %v %v, want 240 500", x, y)
 	}
 }
 

@@ -19,15 +19,16 @@ const noRank = -1
 // for "") or down, every element a connector names has a rank, the longest
 // chain of connectors to it from a source, an element nothing points at: a
 // rank is a column for right and a row for down, 80 past the previous one,
-// and its elements stack 40 apart from the lowest of the previous rank's
-// elements that point into it. A rank with a positioned element starts there,
-// and an element no connector names takes a row 80 below everything else (a
-// column to the right for down). The stored elements take part in the ranking
-// and never move; a request element that matches one by id, sent without x
-// and y, is that element and sits where it does. A connector takes its ends
-// from what it names, never from x and y: a free end keeps its point, a bound
-// end is the middle of the facing side of the shape, and x, y, width and
-// height are the box of the two ends.
+// and its elements stack 40 apart, past the positioned elements of the rank,
+// from the lowest of the previous rank's elements that point into it. A rank
+// with a positioned element starts there, and an element no connector names
+// takes a row 80 below everything else (a column to the right for down). The
+// stored elements take part in the ranking and never move; a request element
+// that matches one by id, sent without x and y, is that element and sits
+// where it does, and in a cycle it is what the others are placed from. A
+// connector takes its ends from what it names, never from x and y: a free end
+// keeps its point, a bound end is the middle of the facing side of the shape,
+// and x, y, width and height are the box of the two ends.
 func Layout(els []Element, dir string, stored []Element) []Element {
 	l := newLayout(els, stored)
 	l.place(dir == DirDown)
@@ -143,9 +144,10 @@ func anchored(e, s Element) Element {
 // ranks gives each node its rank, the longest chain of connectors to it from
 // a source, or noRank when no connector names it. Sources are peeled off one
 // rank at a time and each element is peeled once, so a chain longer than the
-// elements cannot grow. A cycle has no source: when nothing is left to peel,
-// the first element left, in input order, keeps the rank it has (0 when it
-// has none) and the peeling goes on from it, so a cycle ends with its
+// elements cannot grow. A cycle has no source, and a graph that is all cycle
+// has nothing to peel from the start: whenever nothing is left to peel, seed
+// starts the peeling again. It keeps the rank it has (0 when it has none) and
+// the elements after it follow one rank at a time, so a cycle ends with its
 // elements one after the other from there.
 func (l *layout) ranks() []int {
 	n := len(l.nodes)
@@ -169,7 +171,15 @@ func (l *layout) ranks() []int {
 		}
 	}
 	done := make([]bool, n)
-	for len(queue) > 0 {
+	for {
+		if len(queue) == 0 {
+			i := l.seed(done, inEdge)
+			if i < 0 {
+				break
+			}
+			rank[i] = max(rank[i], 0)
+			queue = append(queue, i)
+		}
 		u := queue[0]
 		queue = queue[1:]
 		done[u] = true
@@ -183,17 +193,29 @@ func (l *layout) ranks() []int {
 				queue = append(queue, v)
 			}
 		}
-		if len(queue) == 0 {
-			for i := range done {
-				if inEdge[i] && !done[i] {
-					rank[i] = max(rank[i], 0)
-					queue = append(queue, i)
-					break
-				}
-			}
-		}
 	}
 	return rank
+}
+
+// seed is the element that starts the peeling again when nothing is left to
+// peel: one still in an edge and not peeled, a positioned one first since it
+// stays where it is and anchors the rest, as a stored element anchors a new
+// one; else the first in input order. It is −1 when every element in an edge
+// is peeled.
+func (l *layout) seed(done, inEdge []bool) int {
+	first := -1
+	for i := range done {
+		if !inEdge[i] || done[i] {
+			continue
+		}
+		if !l.nodes[i].laid {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+	return first
 }
 
 // place gives every node its box: rank by rank, then the loose elements. The
@@ -225,13 +247,19 @@ func (l *layout) place(down bool) {
 			start = farEdge(prev, down) + rankGap
 		}
 		// The stack starts level with the lowest of the previous rank's
-		// elements that point into this rank.
+		// elements that point into this rank, and past the positioned elements
+		// of the rank, so that nothing is laid out on top of one.
 		cursor, pointed := 0.0, false
 		for _, e := range l.edges {
 			if rank[e[0]] == r-1 && rank[e[1]] == r {
 				if p, _ := l.nodes[e[0]].across(down); !pointed || p < cursor {
 					cursor, pointed = p, true
 				}
+			}
+		}
+		for _, n := range ns {
+			if p, span := n.across(down); !n.laid && p+span+stackGap > cursor {
+				cursor = p + span + stackGap
 			}
 		}
 		for _, n := range ns {
