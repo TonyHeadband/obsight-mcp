@@ -78,7 +78,7 @@ overwrite) and gains three drawing methods; the `server` package gains `create_d
 Defined where first used, in the package's `_test.go` files, and reused by the tasks after:
 `ptr(f float64) *float64` (Task 2); `readFile(t, path) string`, `mustParse(t, s) Envelope`
 (Task 5); `num(raw Raw, key string) float64` (0 when missing), `sortedKeys(raw Raw) []string`,
-`mustBuild(t, els, opt) Envelope`, `byID(env, id) Raw` (nil when absent), `boundText(env, id) Raw`,
+`mustBuild(t, els, opt) Envelope`, `byID(env, id) Raw` (nil when absent), `textOf(env, id) Raw`,
 `labelOf(env) Raw`, `boundArrow(env) Raw` (the first element of type `arrow`), `image(id) Raw`,
 `stroke(id) Raw` (minimal raw elements of other types, Task 6); `textID(env) string` (Task 7).
 
@@ -603,7 +603,7 @@ func TestReference(t *testing.T) {
 		kShape = "angle,backgroundColor,boundElements,created,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,roughness,roundness,seed,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
 		kText  = "angle,autoResize,backgroundColor,baseFontSize,boundElements,containerId,created,fillStyle,fontFamily,fontSize,frameId,groupIds,hasTextLink,height,id,index,isDeleted,labelPosition,lineHeight,locked,opacity,originalText,rawText,roughness,roundness,seed,strokeColor,strokeStyle,strokeWidth,text,textAlign,type,updated,version,versionNonce,verticalAlign,width,x,y"
 		kArrow = "angle,backgroundColor,boundElements,created,elbowed,endArrowhead,endBinding,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,points,roughness,roundness,seed,startArrowhead,startBinding,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
-		kElbow = "angle,backgroundColor,boundElements,created,elbowed,endArrowhead,endBinding,endIsSpecial,fillStyle,fixedSegments,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,points,roughness,roundness,seed,startArrowhead,startIsSpecial,startBinding,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
+		kElbow = "angle,backgroundColor,boundElements,created,elbowed,endArrowhead,endBinding,endIsSpecial,fillStyle,fixedSegments,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,points,roughness,roundness,seed,startArrowhead,startBinding,startIsSpecial,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
 		kLine  = "angle,backgroundColor,boundElements,created,endArrowhead,endBinding,fillStyle,frameId,groupIds,height,id,index,isDeleted,link,locked,opacity,points,polygon,roughness,roundness,seed,startArrowhead,startBinding,strokeColor,strokeStyle,strokeWidth,type,updated,version,versionNonce,width,x,y"
 	)
 	want := map[string]string{
@@ -748,7 +748,7 @@ func byID(env Envelope, id string) Raw {
 	}
 	return nil
 }
-func boundText(env Envelope, id string) Raw {
+func textOf(env Envelope, id string) Raw {
 	for _, r := range env.Elements {
 		if r["containerId"] == id && r["type"] == "text" {
 			return r
@@ -858,7 +858,7 @@ func TestBuildMergeKeepsProperties(t *testing.T) {
 	if num(r, "version") != 8 || num(r, "updated") != 1_800_000_001_000 {
 		t.Errorf("version or updated not bumped: %v", r)
 	}
-	if text := boundText(env, "r1"); text == nil || text["text"] != "new" || text["containerId"] != "r1" {
+	if text := textOf(env, "r1"); text == nil || text["text"] != "new" || text["containerId"] != "r1" {
 		t.Errorf("bound text: %v", text)
 	}
 }
@@ -918,7 +918,7 @@ func TestBuildMovesBoundTextAndArrows(t *testing.T) {
 	if num(r1, "x") != 500 || num(r1, "y") != 500 {
 		t.Errorf("shape not moved: %v", r1)
 	}
-	if text := boundText(env, "r1"); num(text, "x") < 500 || num(text, "y") < 500 {
+	if text := textOf(env, "r1"); num(text, "x") < 500 || num(text, "y") < 500 {
 		t.Errorf("bound text left behind: %v", text)
 	}
 	// r1 now sits below r2, so the arrow leaves r1's top edge: (500 + w/2, 500).
