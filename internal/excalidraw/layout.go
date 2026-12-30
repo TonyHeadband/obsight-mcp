@@ -2,12 +2,14 @@ package excalidraw
 
 import "math"
 
-// The gaps of the layout, in pixels: from one rank to the next, between the
-// elements stacked in a rank, and between the loose elements.
+// The gaps of the layout, in pixels: from one rank to the next, 120 instead
+// when a connector of the request carries a label, which needs the room;
+// between the elements stacked in a rank; and between the loose elements.
 const (
-	rankGap  = 80
-	stackGap = 40
-	looseGap = 80
+	rankGap         = 80
+	labelledRankGap = 120
+	stackGap        = 60
+	looseGap        = 80
 )
 
 // noRank is the rank of an element no connector names: it takes no part in
@@ -19,16 +21,17 @@ const noRank = -1
 // for "") or down, every element a connector names has a rank, the longest
 // chain of connectors to it from a source, an element nothing points at: a
 // rank is a column for right and a row for down, 80 past the previous one,
-// and its elements stack 40 apart, past the positioned elements of the rank,
-// from the lowest of the previous rank's elements that point into it. A rank
-// with a positioned element starts there, and an element no connector names
-// takes a row 80 below everything else (a column to the right for down). The
-// stored elements take part in the ranking and never move; a request element
-// that matches one by id, sent without x and y, is that element and sits
-// where it does, and in a cycle it is what the others are placed from. A
-// connector takes its ends from what it names, never from x and y: a free end
-// keeps its point, a bound end is the middle of the facing side of the shape,
-// and x, y, width and height are the box of the two ends.
+// 120 when a connector of the request carries a label, and its elements
+// stack 60 apart, past the positioned elements of the rank, from the lowest
+// of the previous rank's elements that point into it. A rank with a
+// positioned element starts there, and an element no connector names takes a
+// row 80 below everything else (a column to the right for down). The stored
+// elements take part in the ranking and never move; a request element that
+// matches one by id, sent without x and y, is that element and sits where it
+// does, and in a cycle it is what the others are placed from. A connector
+// takes its ends from what it names, never from x and y: a free end keeps its
+// point, a bound end is the middle of the facing side of the shape, and x, y,
+// width and height are the box of the two ends.
 func Layout(els []Element, dir string, stored []Element) []Element {
 	l := newLayout(els, stored)
 	l.place(dir == DirDown)
@@ -56,11 +59,12 @@ type layoutNode struct {
 }
 
 // layout is one run of Layout: its elements in input order, the request's
-// first; the node each id names; and the edges of the connectors, from → to
-// as nodes, in input order.
+// first; the node each id names; the gap from one rank to the next; and the
+// edges of the connectors, from → to as nodes, in input order.
 type layout struct {
 	nodes []*layoutNode
 	index map[string]int
+	gap   float64
 	edges [][2]int
 }
 
@@ -76,8 +80,11 @@ func newLayout(els, stored []Element) *layout {
 			byID[s.ID] = s
 		}
 	}
-	l := &layout{index: map[string]int{}}
+	l := &layout{index: map[string]int{}, gap: rankGap}
 	for _, e := range els {
+		if e.IsConnector() && e.Text != "" {
+			l.gap = labelledRankGap
+		}
 		if s, ok := byID[e.ID]; ok {
 			e = anchored(e, s)
 		}
@@ -244,7 +251,7 @@ func (l *layout) place(down bool) {
 			}
 		}
 		if !positioned && len(prev) > 0 {
-			start = farEdge(prev, down) + rankGap
+			start = farEdge(prev, down) + l.gap
 		}
 		// The stack starts level with the lowest of the previous rank's
 		// elements that point into this rank, and past the positioned elements

@@ -44,10 +44,22 @@ func TestLayoutDown(t *testing.T) {
 }
 
 func TestLayoutWithinRank(t *testing.T) {
-	// a → b, a → c: b and c share a column and stack with 40 between.
+	// a → b, a → c: b and c share a column and stack with 60 between.
 	got := Layout([]Element{sized("a"), sized("b"), sized("c"), arrow("a", "b"), arrow("a", "c")}, DirRight, nil)
-	if x, y := at(t, got, "c"); x != 280 || y != 140 {
-		t.Errorf("c at %v %v, want 280 140", x, y)
+	if x, y := at(t, got, "c"); x != 280 || y != 160 {
+		t.Errorf("c at %v %v, want 280 160", x, y)
+	}
+}
+
+func TestLayoutLabelledArrowGap(t *testing.T) {
+	// An arrow with a label needs room for it: a rank starts 120 past the previous one, not 80.
+	got := Layout([]Element{sized("a"), sized("b"), {Type: "arrow", From: "a", To: "b", Text: "yes"}}, DirRight, nil)
+	if x, y := at(t, got, "b"); x != 320 || y != 0 {
+		t.Errorf("b at %v %v, want 320 0", x, y)
+	}
+	got = Layout([]Element{sized("a"), sized("b"), {Type: "arrow", From: "a", To: "b", Text: "yes"}}, DirDown, nil)
+	if x, y := at(t, got, "b"); x != 0 || y != 220 { // a is 100 tall
+		t.Errorf("down: b at %v %v, want 0 220", x, y)
 	}
 }
 
@@ -95,14 +107,14 @@ func TestLayoutCycleAnchorsOnStored(t *testing.T) {
 }
 
 func TestLayoutStacksPastPositioned(t *testing.T) {
-	// c shares the rank of the stored b: it starts in b's column, 40 below b, not on it. down is the mirror: 40 to the right of b's width.
+	// c shares the rank of the stored b: it starts in b's column, 60 below b, not on it. down is the mirror: 60 to the right of b's width.
 	stored := []Element{shape("a", 0, 0), shape("b", 500, 0), {ID: "k", Type: "arrow", From: "a", To: "b"}}
-	if x, y := at(t, Layout([]Element{sized("c"), arrow("a", "c")}, DirRight, stored), "c"); x != 500 || y != 140 {
-		t.Errorf("right: c at %v %v, want 500 140", x, y)
+	if x, y := at(t, Layout([]Element{sized("c"), arrow("a", "c")}, DirRight, stored), "c"); x != 500 || y != 160 {
+		t.Errorf("right: c at %v %v, want 500 160", x, y)
 	}
 	stored = []Element{shape("a", 0, 0), shape("b", 0, 500), {ID: "k", Type: "arrow", From: "a", To: "b"}}
-	if x, y := at(t, Layout([]Element{sized("c"), arrow("a", "c")}, DirDown, stored), "c"); x != 240 || y != 500 {
-		t.Errorf("down: c at %v %v, want 240 500", x, y)
+	if x, y := at(t, Layout([]Element{sized("c"), arrow("a", "c")}, DirDown, stored), "c"); x != 260 || y != 500 {
+		t.Errorf("down: c at %v %v, want 260 500", x, y)
 	}
 }
 
@@ -120,9 +132,9 @@ func TestLayoutConnectorEnds(t *testing.T) {
 }
 
 func TestLayoutDownStackAndLoose(t *testing.T) {
-	// The mirror of right: b and c share a row, 40 to the right of each other from a's x; l is a column right of everything.
+	// The mirror of right: b and c share a row, 60 to the right of each other from a's x; l is a column right of everything.
 	got := Layout([]Element{sized("a"), sized("b"), sized("c"), arrow("a", "b"), arrow("a", "c"), sized("l")}, DirDown, nil)
-	for id, want := range map[string][2]float64{"a": {0, 0}, "b": {0, 180}, "c": {240, 180}, "l": {520, 0}} {
+	for id, want := range map[string][2]float64{"a": {0, 0}, "b": {0, 180}, "c": {260, 180}, "l": {540, 0}} {
 		if x, y := at(t, got, id); x != want[0] || y != want[1] {
 			t.Errorf("%s at %v %v, want %v", id, x, y, want)
 		}
