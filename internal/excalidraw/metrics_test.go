@@ -1,19 +1,29 @@
 package excalidraw
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestMetrics(t *testing.T) {
-	if w := TextWidth("ab", 20); w != 24 { // wide glyphs: 0.6 em
-		t.Errorf("TextWidth(ab) = %v", w)
+	// Excalifont's real advances, from the font's hmtx: the research's computed values, and the owner's reference drawing, which measured "testing" at 70.22 px at 20 px.
+	for _, c := range []struct {
+		text string
+		em   float64
+	}{
+		{"The quick brown fox jumps over the lazy dog", 22.016},
+		{"Architecture Diagram", 10.253},
+		{"testing", 3.511},
+		{" ", 0.400}, {"W", 0.786}, {"i", 0.244}, {"é", 0.551},
+		{"中", 1},   // a wide script: the fallback is a full em
+		{"§", 0.6}, // not in the font's Latin-1: the fallback is 0.6 em
+	} {
+		if w := TextWidth(c.text, 1); w != c.em {
+			t.Errorf("TextWidth(%q, 1) = %v, want %v", c.text, w, c.em)
+		}
 	}
-	if w := TextWidth("a b", 20); w != 30 { // space: 0.3 em
-		t.Errorf("TextWidth(a b) = %v", w)
-	}
-	if w := TextWidth("i.", 20); w != 12 { // narrow glyphs: 0.3 em
-		t.Errorf("TextWidth(i.) = %v", w)
-	}
-	if w := TextWidth("中", 20); w != 20 { // wide scripts: 1 em
-		t.Errorf("TextWidth(中) = %v", w)
+	if w := TextWidth("testing", 20); w != 70.22 {
+		t.Errorf("TextWidth(testing, 20) = %v, want 70.22", w)
 	}
 	if got := Wrap("aaa bbb ccc", 60, 20); got != "aaa\nbbb\nccc" {
 		t.Errorf("Wrap = %q", got)
@@ -30,7 +40,7 @@ func TestMetrics(t *testing.T) {
 	if got := Wrap("ab", 1, 20); got != "a\nb" { // a glyph wider than the line stands alone
 		t.Errorf("Wrap narrow line = %q", got)
 	}
-	if w, h := TextSize("a\nbb", 20, 5); w != 24 || h != 50 { // 2 lines × 20 × 1.25
+	if w, h := TextSize("a\nbb", 20, 5); w != 22.2 || h != 50 { // the wider line, bb; 2 lines × 20 × 1.25
 		t.Errorf("TextSize = %v %v", w, h)
 	}
 	for _, c := range []struct {
@@ -71,18 +81,50 @@ func TestTextBox(t *testing.T) {
 		e    Element
 		w, h float64
 	}{
-		{Element{Type: "rectangle", Text: "ab"}, 44, 45}, // text 24 × 25, plus 20
-		{Element{Type: "ellipse", Text: "ab"}, 52, 53},   // text area 0.75 of the box
-		{Element{Type: "diamond", Text: "ab"}, 68, 70},   // text area 0.5 of the box
+		{Element{Type: "rectangle", Text: "ab"}, 120, 60},          // 42.62 × 45, to the least a label needs
+		{Element{Type: "ellipse", Text: "ab"}, 120, 64},            // the text plus 20, times √2: 60 × 64
+		{Element{Type: "diamond", Text: "ab"}, 120, 90},            // the text plus 20, twice: 85 × 90
+		{Element{Type: "rectangle", Text: "Do the work"}, 142, 60}, // 121.5 + 20 wide, 25 + 20 high
 		{Element{Type: "rectangle"}, 200, 100},
-		{Element{Type: "text", Text: "ab"}, 24, 25},
 		{Element{Type: "ellipse"}, 200, 100},                           // any shape without text
-		{Element{Type: "text", Text: "a\nbb"}, 24, 50},                 // a line per break
-		{Element{Type: "text", Text: "ab", FontSize: ptr(40)}, 48, 50}, // the font size sent
+		{Element{Type: "text", Text: "ab"}, 60, 25},                    // 22.62 × 25, to the least a text needs
+		{Element{Type: "text", Text: "a\nbb"}, 60, 50},                 // a line per break
+		{Element{Type: "text", Text: "ab", FontSize: ptr(40)}, 60, 50}, // the font size sent
 	}
 	for _, c := range cases {
 		if w, h := TextBox(c.e); w != c.w || h != c.h {
 			t.Errorf("%s %q = %v %v, want %v %v", c.e.Type, c.e.Text, w, h, c.w, c.h)
+		}
+	}
+}
+
+// A box sized for its text holds it: the width the plugin lets a bound text
+// use, getBoundTextMaxWidth, is at least the text's width.
+func TestTextBoxHoldsItsText(t *testing.T) {
+	for _, c := range []struct {
+		e    Element
+		want float64
+	}{
+		{Element{Type: "rectangle", Text: "Start"}, 120},
+		{Element{Type: "ellipse", Text: "Start"}, 120},
+		{Element{Type: "diamond", Text: "Valid?"}, 148},
+		{Element{Type: "rectangle", Text: "Database", FontSize: ptr(16.0)}, 120}, // 75.14 wide at 16 px
+		{Element{Type: "ellipse", Text: "Database", FontSize: ptr(16.0)}, 135},
+		{Element{Type: "diamond", Text: "Database", FontSize: ptr(16.0)}, 190},
+	} {
+		w, h := TextBox(c.e)
+		if w != c.want || w < 120 || h < 60 {
+			t.Errorf("%s %q = %v %v, want width %v and no less than 120 × 60", c.e.Type, c.e.Text, w, h, c.want)
+		}
+		usable := w - 10
+		switch c.e.Type {
+		case "ellipse":
+			usable = math.Round(w/2*math.Sqrt2) - 10
+		case "diamond":
+			usable = math.Round(w/2) - 10
+		}
+		if text := TextWidth(c.e.Text, fontSize(c.e)); usable < text {
+			t.Errorf("%s %q: %.0f wide leaves %.0f for %.2f of text", c.e.Type, c.e.Text, w, usable, text)
 		}
 	}
 }

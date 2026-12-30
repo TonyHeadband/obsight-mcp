@@ -19,36 +19,31 @@ func LineHeight(family int) float64 {
 	return 1.25
 }
 
-// runeTenths is a rune's width in tenths of an em. The server has no font to
-// measure with, so this is an estimate: the space and the narrow glyphs
-// `iljtfr.,:;'|!()` count at 0.3 em, the wide scripts, from the CJK radicals
-// at U+2E80 up, at a full em, everything else at 0.6 em. Whether a box fits
-// its text is checked in the plugin, not here.
-func runeTenths(r rune) int {
-	switch {
-	case r == ' ' || strings.ContainsRune("iljtfr.,:;'|!()", r):
-		return 3
-	case r > 0x2E80:
-		return 10
+// emThousandths is r's advance in Excalidraw's default font, in thousandths
+// of an em: Excalifont's where the font has the code point, else a full em
+// for the wide scripts from U+1100, which print square, and 0.6 em for
+// anything else, the rule of the headless renderer yctimlin's MCP measures
+// with, where the canvas Excalidraw measures with is not at hand.
+func emThousandths(r rune) int {
+	if em, ok := excalifont[r]; ok {
+		return em
 	}
-	return 6
+	if r >= 0x1100 {
+		return 1000
+	}
+	return 600
 }
 
-// emWidth is tenths of an em at fontSize, in pixels. Counting in tenths and
-// multiplying once keeps a width exact, so that a line fits the box it sized
+// TextWidth is the width of s at fontSize: the advances of its runes in
+// Excalifont, in em, times fontSize. Summed in thousandths of an em and
+// multiplied once, a width stays exact, so that a line fits the box it sized
 // without a rounding error to tip it over.
-func emWidth(tenths int, fontSize float64) float64 {
-	return float64(tenths) * fontSize / 10
-}
-
-// TextWidth estimates the width of s at fontSize: the widths of its runes in
-// em, times fontSize.
 func TextWidth(s string, fontSize float64) float64 {
-	tenths := 0
+	thousandths := 0
 	for _, r := range s {
-		tenths += runeTenths(r)
+		thousandths += emThousandths(r)
 	}
-	return emWidth(tenths, fontSize)
+	return float64(thousandths) * fontSize / 1000
 }
 
 // Wrap breaks text into lines no wider than maxWidth at fontSize. The line
@@ -100,13 +95,13 @@ func breakWord(word string, maxWidth, fontSize float64) []string {
 	var pieces []string
 	runes := []rune(word)
 	for len(runes) > 0 {
-		tenths, n := runeTenths(runes[0]), 1
+		width, n := emThousandths(runes[0]), 1
 		for n < len(runes) {
-			wider := tenths + runeTenths(runes[n])
-			if emWidth(wider, fontSize) > maxWidth {
+			wider := width + emThousandths(runes[n])
+			if float64(wider)*fontSize/1000 > maxWidth {
 				break
 			}
-			tenths, n = wider, n+1
+			width, n = wider, n+1
 		}
 		pieces = append(pieces, string(runes[:n]))
 		runes = runes[n:]
@@ -125,24 +120,14 @@ func TextSize(text string, fontSize float64, family int) (width, height float64)
 	return width, float64(len(lines)) * fontSize * LineHeight(family)
 }
 
-// textArea is the share of a shape's width and height that its text may
-// fill: all of a rectangle, three quarters of an ellipse and half of a
-// diamond, an estimate of what stays inside the curved and slanted edges.
-// Any other type is sized as a rectangle is.
-func textArea(shape string) float64 {
-	switch shape {
-	case "ellipse":
-		return 0.75
-	case "diamond":
-		return 0.5
-	}
-	return 1
-}
-
 // TextBox is the size of the box a new shape or text element needs, in whole
-// pixels. A shape without text is 200 × 100. One with text takes the size of
-// its text divided by the share of the box textArea lets it fill, and 20
-// pixels of padding on each axis. A text element is the size of its text.
+// pixels. A shape without text is 200 × 100. One with text takes its text's
+// size by Excalidraw's own growth of a container to its label,
+// computeContainerDimensionForBoundText, with 10 pixels of padding on a side
+// where the editor gives 5: a rectangle the text plus the padding, an ellipse
+// that times √2, the largest rectangle inscribed in an ellipse, and a diamond
+// twice that; and never less than 120 × 60, which a label needs to breathe. A
+// text element is the size of its text, 60 × 25 at the least.
 func TextBox(e Element) (width, height float64) {
 	if e.Type != "text" && e.Text == "" {
 		return 200, 100
@@ -152,9 +137,15 @@ func TextBox(e Element) (width, height float64) {
 		size = *e.FontSize
 	}
 	w, h := TextSize(e.Text, size, DefaultFontFamily)
-	if e.Type != "text" {
-		area := textArea(e.Type)
-		w, h = w/area+20, h/area+20
+	if e.Type == "text" {
+		return math.Round(max(w, 60)), math.Round(max(h, 25))
 	}
-	return math.Round(w), math.Round(h)
+	w, h = w+20, h+20
+	switch e.Type {
+	case "ellipse":
+		w, h = math.Round(w*math.Sqrt2), math.Round(h*math.Sqrt2)
+	case "diamond":
+		w, h = 2*w, 2*h
+	}
+	return math.Round(max(w, 120)), math.Round(max(h, 60))
 }

@@ -1,6 +1,7 @@
 package excalidraw
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -177,16 +178,16 @@ func TestBuildTextFitsItsBox(t *testing.T) {
 		{ID: "e", Type: "ellipse", Text: "round", Fill: "green"},
 	}, Options{})
 	w, text := byID(env, "w"), textOf(env, "w")
-	// Wrapped to the text area of a 150-wide rectangle (140), and as tall as its lines; sized where no width was given.
+	// Wrapped to the text area of a 150-wide rectangle (140), and as tall as the lines: "one two three" is 138.3 px wide. Sized where no width was given.
 	if text["text"] != "one two three\nfour" || num(text, "height") != 2*DefaultFontSize*LineHeight(DefaultFontFamily) || num(w, "height") != 70 {
 		t.Errorf("wrapped text %q, text height %v, box %v", text["text"], text["height"], w)
 	}
-	if num(text, "x") != 150.0/2-126.0/2 || num(text, "y") != num(w, "height")/2-num(text, "height")/2 {
+	if dx := math.Abs(num(text, "x") - (150.0/2 - 138.3/2)); dx > 1e-9 || num(text, "y") != num(w, "height")/2-num(text, "height")/2 {
 		t.Errorf("text not centred: %v in %v", text, w)
 	}
-	// A box that fits its text: "round" is 2.7 em, 54 pixels, in three quarters of the ellipse plus 20.
+	// A box that fits its text by Excalidraw's growth: "round" is 53.82 px, plus 20 and times √2, under the 120 × 64 a label needs at the least.
 	e := byID(env, "e")
-	if num(e, "width") != 92 || num(e, "height") != 53 || e["backgroundColor"] != Palette["green"] || e["roundness"].(map[string]any)["type"] != 2.0 {
+	if num(e, "width") != 120 || num(e, "height") != 64 || e["backgroundColor"] != Palette["green"] || e["roundness"].(map[string]any)["type"] != 2.0 {
 		t.Errorf("ellipse sized and filled: %v", e)
 	}
 }
@@ -356,7 +357,7 @@ func TestBuildMergeStandaloneText(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := byID(env, id)
-	if text["text"] != "Hello world" || text["originalText"] != "Hello world" || num(text, "width") != 102 || num(text, "height") != 25 || num(text, "x") != 0 {
+	if text["text"] != "Hello world" || text["originalText"] != "Hello world" || num(text, "width") != 101.9 || num(text, "height") != 25 || num(text, "x") != 0 {
 		t.Errorf("standalone text after a text change: %v", text)
 	}
 	// A width sent wraps it to that width.
