@@ -50,6 +50,8 @@ func TestValidate(t *testing.T) {
 		{"ok half size", []Element{{Type: "ellipse", Width: ptr(0.5)}}, "", ""},
 		{"unknown type", []Element{{Type: "blob"}}, "", `unknown type "blob"; use rectangle, ellipse, diamond, text, arrow or line`},
 		{"no ends", []Element{{Type: "arrow"}}, "", "an arrow or line needs from and to, or from_point and to_point"},
+		{"empty text", []Element{{Type: "text"}}, "", "a text element needs text"},
+		{"stored text sent without text", []Element{{ID: "t2", Type: "text", X: ptr(1), Y: ptr(2)}}, "", ""},
 		{"one end", []Element{{Type: "arrow", From: "a"}}, "", "an arrow or line needs from and to, or from_point and to_point"},
 		{"dangling", []Element{shape, {Type: "arrow", From: "a", To: "zz"}}, "", `no element "zz" for the to of "arrow"`},
 		{"dangling from", []Element{shape, {Type: "arrow", From: "zz", ToPoint: &Point{1, 1}}}, "", `no element "zz" for the from of "arrow"`},
@@ -74,7 +76,7 @@ func TestValidate(t *testing.T) {
 		{"stored connector without ends", []Element{{ID: "a9", Type: "arrow"}}, "", ""},
 	}
 	for _, c := range cases {
-		err := Validate(c.els, c.dir, map[string]string{"t1": "bound-text", "r1": "rectangle", "a9": "arrow", "i1": "image"})
+		err := Validate(c.els, c.dir, map[string]string{"t1": "bound-text", "t2": "text", "r1": "rectangle", "a9": "arrow", "i1": "image"})
 		got := ""
 		if err != nil {
 			if _, ok := err.(*ValidationError); !ok {

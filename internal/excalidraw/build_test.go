@@ -1,0 +1,409 @@
+package excalidraw
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// boundIDs is what a raw element's boundElements names, as ids.
+func boundIDs(raw Raw) []string {
+	list, _ := raw["boundElements"].([]any)
+	var ids []string
+	for _, b := range list {
+		if m, ok := b.(map[string]any); ok {
+			ids = append(ids, Raw(m).str("id"))
+		}
+	}
+	return ids
+}
+
+func TestBuildExpandsStructures(t *testing.T) {
+	env := mustBuild(t, sample(), Options{Direction: DirRight})
+	keys := ReferenceKeySets()
+	for role, ks := range keys {
+		keys[role] = slices.DeleteFunc(ks, func(k string) bool { return k == "index" }) // left out: Excalidraw assigns it on load
+	}
+	counts := map[string]int{}
+	groups := map[string]bool{}
+	ids := map[string]bool{}
+	named := map[string]bool{"start": true, "check": true, "work": true} // the ids the sample chose; the rest are the plugin's
+	for _, raw := range env.Elements {
+		role := Role(raw)
+		counts[role]++
+		if got := strings.Join(sortedKeys(raw), ","); got != strings.Join(keys[role], ",") {
+			t.Errorf("%s keys differ from the reference:\n got %s\nwant %s", role, got, strings.Join(keys[role], ","))
+		}
+		if raw["isDeleted"] != false || num(raw, "version") != 1 || num(raw, "updated") != 1_800_000_000_000 || num(raw, "created") != 1_800_000_000_000 {
+			t.Errorf("defaults wrong in %v", raw)
+		}
+		if id := raw.str("id"); ids[id] || (len(id) != 20 && !named[id]) {
+			t.Errorf("id %q is not a fresh 20-character id", id)
+		}
+		ids[raw.str("id")] = true
+		switch role {
+		case "arrow", "arrow-elbow":
+			if raw["startBinding"] == nil || raw["endBinding"] == nil {
+				t.Errorf("connector not bound: %v", raw)
+			}
+		case "text-bound":
+			if raw["containerId"] == nil || num(raw, "fontFamily") != float64(DefaultFontFamily) || num(raw, "fontSize") != DefaultFontSize {
+				t.Errorf("bound text: %v", raw)
+			}
+		case "text":
+			if raw["containerId"] != nil || raw["originalText"] != "A note" {
+				t.Errorf("standalone text: %v", raw)
+			}
+		}
+		if ids, _ := raw["groupIds"].([]any); len(ids) == 1 {
+			groups[ids[0].(string)] = true
+		}
+	}
+	if counts["ellipse"] != 1 || counts["diamond"] != 1 || counts["rectangle"] != 1 || counts["arrow"] != 1 || counts["arrow-elbow"] != 1 || counts["text-bound"] != 4 || counts["text"] != 1 {
+		t.Errorf("counts %v", counts)
+	}
+	if len(groups) != 1 {
+		t.Errorf("the two grouped shapes and their texts should share one group id, got %d", len(groups))
+	}
+	if label := labelOf(env); label == nil || label["originalText"] != "go" {
+		t.Errorf("arrow label: %v", label)
+	}
+	// Every binding is two-sided: what boundElements names is in the scene, and a bound text or arrow is listed by its container.
+	for _, raw := range env.Elements {
+		for _, id := range boundIDs(raw) {
+			if byID(env, id) == nil {
+				t.Errorf("%v lists %s, which is not in the scene", raw.str("id"), id)
+			}
+		}
+		if c := raw.str("containerId"); c != "" {
+			if container := byID(env, c); container == nil || !slices.Contains(boundIDs(container), raw.str("id")) {
+				t.Errorf("the container of %v does not list it: %v", raw.str("id"), container)
+			}
+		}
+		if isBoundText(raw) && !isConnector(byID(env, raw.str("containerId")).str("type")) {
+			container := byID(env, raw.str("containerId"))
+			if num(raw, "x") < num(container, "x") || num(raw, "x")+num(raw, "width") > num(container, "x")+num(container, "width") ||
+				num(raw, "y") < num(container, "y") || num(raw, "y")+num(raw, "height") > num(container, "y")+num(container, "height") {
+				t.Errorf("text %v does not fit its container %v", raw, container)
+			}
+		}
+	}
+}
+
+func TestBuildConnectorGeometry(t *testing.T) {
+	env := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "r2", Type: "rectangle", X: ptr(400.0), Y: ptr(0.0)},
+		{Type: "arrow", From: "r1", To: "r2"},
+		{Type: "line", FromPoint: &Point{5, 7}, ToPoint: &Point{25, 2}, Route: "curved"},
+	}, Options{})
+	a := boundArrow(env)
+	// Beside each other: the arrow leaves r1's right side (200, 50) and enters r2's left side (400, 50); x, y is the start.
+	if num(a, "x") != 200 || num(a, "y") != 50 || num(a, "width") != 200 || num(a, "height") != 0 {
+		t.Errorf("arrow at %v %v, size %v %v", a["x"], a["y"], a["width"], a["height"])
+	}
+	if points, _ := a["points"].([]any); !reflect.DeepEqual(points, []any{[]any{0.0, 0.0}, []any{200.0, 0.0}}) {
+		t.Errorf("arrow points %v", a["points"])
+	}
+	if b, _ := a["startBinding"].(map[string]any); !reflect.DeepEqual(b, map[string]any{"elementId": "r1", "mode": "orbit", "fixedPoint": []any{1.0, 0.5}}) {
+		t.Errorf("start binding %v", a["startBinding"])
+	}
+	if b, _ := a["endBinding"].(map[string]any); !reflect.DeepEqual(b, map[string]any{"elementId": "r2", "mode": "orbit", "fixedPoint": []any{0.0, 0.5}}) {
+		t.Errorf("end binding %v", a["endBinding"])
+	}
+	if a["startArrowhead"] != nil || a["endArrowhead"] != "arrow" || a["roundness"] != nil || a["elbowed"] != false {
+		t.Errorf("a straight arrow with the default arrowheads: %v", a)
+	}
+	for _, id := range []string{"r1", "r2"} {
+		if bound := boundIDs(byID(env, id)); !reflect.DeepEqual(bound, []string{a.str("id")}) {
+			t.Errorf("%s should list the arrow in boundElements: %v", id, bound)
+		}
+	}
+	var line Raw
+	for _, raw := range env.Elements {
+		if raw["type"] == "line" {
+			line = raw
+		}
+	}
+	if num(line, "x") != 5 || num(line, "y") != 7 || num(line, "width") != 20 || num(line, "height") != 5 || line["polygon"] != false {
+		t.Errorf("free line: %v", line)
+	}
+	if line["startBinding"] != nil || line["endBinding"] != nil || line["startArrowhead"] != nil || line["endArrowhead"] != nil {
+		t.Errorf("a line has free ends and no arrowheads: %v", line)
+	}
+	if r, _ := line["roundness"].(map[string]any); !reflect.DeepEqual(r, map[string]any{"type": 2.0}) {
+		t.Errorf("a curved connector has roundness {type: 2}: %v", line["roundness"])
+	}
+}
+
+func TestBuildElbowArrow(t *testing.T) {
+	// r2 sits below r1 and a little to the right: the elbow leaves r1's bottom and enters r2's top, running vertical, horizontal, vertical.
+	env := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "r2", Type: "rectangle", X: ptr(100.0), Y: ptr(300.0)},
+		{Type: "arrow", From: "r1", To: "r2", Route: "elbow", Arrows: "start"},
+	}, Options{})
+	a := boundArrow(env)
+	if a["elbowed"] != true || a["fixedSegments"] != nil || a["startIsSpecial"] != nil || a["endIsSpecial"] != nil || a["roundness"] != nil {
+		t.Errorf("elbow arrow fields: %v", a)
+	}
+	if a["startArrowhead"] != "arrow" || a["endArrowhead"] != nil {
+		t.Errorf("arrowheads from arrows start: %v", a)
+	}
+	// (100, 100) → (100, 200) → (200, 200) → (200, 300)
+	want := []any{[]any{0.0, 0.0}, []any{0.0, 100.0}, []any{100.0, 100.0}, []any{100.0, 200.0}}
+	if !reflect.DeepEqual(a["points"], want) || num(a, "x") != 100 || num(a, "y") != 100 || num(a, "width") != 100 || num(a, "height") != 200 {
+		t.Errorf("elbow points %v at %v %v", a["points"], a["x"], a["y"])
+	}
+	if b, _ := a["startBinding"].(map[string]any); !reflect.DeepEqual(b["fixedPoint"], []any{0.5, 1.0}) {
+		t.Errorf("leaves the bottom side: %v", b)
+	}
+	if b, _ := a["endBinding"].(map[string]any); !reflect.DeepEqual(b["fixedPoint"], []any{0.5, 0.0}) {
+		t.Errorf("enters the top side: %v", b)
+	}
+}
+
+func TestBuildTextFitsItsBox(t *testing.T) {
+	env := mustBuild(t, []Element{
+		{ID: "w", Type: "rectangle", Text: "one two three four", Width: ptr(150.0)},
+		{ID: "e", Type: "ellipse", Text: "round", Fill: "green"},
+	}, Options{})
+	w, text := byID(env, "w"), textOf(env, "w")
+	// Wrapped to the text area of a 150-wide rectangle (140), and as tall as its lines; sized where no width was given.
+	if text["text"] != "one two three\nfour" || num(text, "height") != 2*DefaultFontSize*LineHeight(DefaultFontFamily) || num(w, "height") != 70 {
+		t.Errorf("wrapped text %q, text height %v, box %v", text["text"], text["height"], w)
+	}
+	if num(text, "x") != 150.0/2-126.0/2 || num(text, "y") != num(w, "height")/2-num(text, "height")/2 {
+		t.Errorf("text not centred: %v in %v", text, w)
+	}
+	// A box that fits its text: "round" is 2.7 em, 54 pixels, in three quarters of the ellipse plus 20.
+	e := byID(env, "e")
+	if num(e, "width") != 92 || num(e, "height") != 53 || e["backgroundColor"] != Palette["green"] || e["roundness"].(map[string]any)["type"] != 2.0 {
+		t.Errorf("ellipse sized and filled: %v", e)
+	}
+}
+
+func TestBuildMergeKeepsProperties(t *testing.T) {
+	stored := mustBuild(t, []Element{{ID: "r1", Type: "rectangle", Text: "old", X: ptr(0.0), Y: ptr(0.0)}}, Options{})
+	r := byID(stored, "r1")
+	r["angle"], r["opacity"], r["fontFamily"], r["version"], r["strokeColor"] = 0.5, 60.0, float64(2), float64(7), "#1971c2"
+	boxW, boxH := num(r, "width"), num(r, "height")
+	later := buildNow.Add(time.Second)
+	env, err := Build([]Element{{ID: "r1", Type: "rectangle", Text: "new"}}, Options{}, stored, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = byID(env, "r1")
+	if num(r, "angle") != 0.5 || num(r, "opacity") != 60 || num(r, "fontFamily") != 2 || r["strokeColor"] != "#1971c2" {
+		t.Errorf("a property outside the vocabulary changed: %v", r)
+	}
+	if num(r, "width") != boxW || num(r, "height") != boxH {
+		t.Errorf("box resized on a text change: %v", r)
+	}
+	if num(r, "version") != 8 || num(r, "updated") != 1_800_000_001_000 {
+		t.Errorf("version or updated not bumped: %v", r)
+	}
+	if text := textOf(env, "r1"); text == nil || text["text"] != "new" || text["containerId"] != "r1" {
+		t.Errorf("bound text: %v", text)
+	}
+	// The stored scene is not changed by a build.
+	if num(byID(stored, "r1"), "version") != 7 || textOf(stored, "r1")["text"] != "old" {
+		t.Errorf("Build changed the stored scene: %v", byID(stored, "r1"))
+	}
+}
+
+func TestBuildMergeEnds(t *testing.T) {
+	stored := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "r2", Type: "rectangle", X: ptr(400.0), Y: ptr(0.0)},
+		{ID: "k", Type: "arrow", From: "r1", To: "r2"},
+	}, Options{})
+	// A free start at a point leaves the end bound; the arrow starts there. The shapes are not sent, so append keeps them.
+	env, err := Build([]Element{{ID: "k", Type: "arrow", FromPoint: &Point{50, 300}}}, Options{Append: true}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := byID(env, "k")
+	if k["startBinding"] != nil || num(k, "x") != 50 || num(k, "y") != 300 || k["endBinding"] == nil {
+		t.Errorf("from_point frees the start: %v", k)
+	}
+	if bound := boundIDs(byID(env, "r1")); len(bound) != 0 {
+		t.Errorf("r1 should no longer list the arrow: %v", bound)
+	}
+	// Then sending neither end keeps what is now stored: free at that point.
+	env, err = Build([]Element{{ID: "k", Type: "arrow", Color: "red"}}, Options{Append: true}, env, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k = byID(env, "k")
+	if k["startBinding"] != nil || num(k, "x") != 50 || k["strokeColor"] != Palette["red"] {
+		t.Errorf("an end not sent is kept: %v", k)
+	}
+	// A named end re-binds it, and the shape it leaves is bound to it again.
+	env, err = Build([]Element{{ID: "k", Type: "arrow", From: "r1"}}, Options{Append: true}, env, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k = byID(env, "k")
+	if k["startBinding"] == nil || num(k, "x") != 200 || num(k, "y") != 50 {
+		t.Errorf("from re-binds the start: %v", k)
+	}
+	if bound := boundIDs(byID(env, "r1")); !slices.Contains(bound, "k") {
+		t.Errorf("r1 should list the arrow again: %v", bound)
+	}
+}
+
+func TestBuildReplaceAndAppend(t *testing.T) {
+	stored := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "r2", Type: "rectangle", X: ptr(400.0), Y: ptr(0.0)},
+		{Type: "arrow", From: "r1", To: "r2"},
+	}, Options{})
+	stored.Elements = append(stored.Elements, image("i1"), stroke("s1"))
+	// replace with r1 and the arrow: r2 goes, the arrow loses its end, the image and the stroke stay
+	env, err := Build([]Element{{ID: "r1", Type: "rectangle"}, {ID: boundArrow(stored)["id"].(string), Type: "arrow"}}, Options{}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"r1", "i1", "s1"} {
+		if byID(env, id) == nil {
+			t.Errorf("%s should still be there", id)
+		}
+	}
+	if byID(env, "r2") != nil {
+		t.Error("r2 should be removed")
+	}
+	if a := boundArrow(env); a == nil || a["endBinding"] != nil {
+		t.Errorf("the arrow should stay, unbound from the removed shape: %v", a)
+	}
+	// replace with r1 only: the arrow goes too
+	env, _ = Build([]Element{{ID: "r1", Type: "rectangle"}}, Options{}, stored, buildNow)
+	if boundArrow(env) != nil {
+		t.Error("an unsent connector should be removed")
+	}
+	// nothing sent: every vocabulary element goes, the others stay
+	env, _ = Build(nil, Options{}, stored, buildNow)
+	if len(env.Elements) != 2 || byID(env, "i1") == nil || byID(env, "s1") == nil {
+		t.Errorf("replace with nothing should keep the image and the stroke: %d elements", len(env.Elements))
+	}
+	// append: nothing goes, a new arrow may start at a stored shape
+	env, err = Build([]Element{{Type: "arrow", From: "r1", To: "r2"}, {Type: "text", Text: "more", X: ptr(0.0), Y: ptr(300.0)}},
+		Options{Append: true}, stored, buildNow)
+	if err != nil || len(env.Elements) != len(stored.Elements)+2 {
+		t.Errorf("append: %v, %d elements", err, len(env.Elements))
+	}
+	// The stored order, then the new elements; the stored files.
+	if env.Elements[0]["id"] != "r1" || env.Elements[4]["id"] != "s1" || env.Elements[5]["type"] != "arrow" || env.Elements[6]["text"] != "more" {
+		t.Errorf("order %v", env.Elements)
+	}
+	stored.Files = map[string]any{"x": 1}
+	env, _ = Build(nil, Options{Append: true}, stored, buildNow)
+	if !reflect.DeepEqual(env.Files, stored.Files) || env.Source != Source || env.Type != "excalidraw" {
+		t.Errorf("envelope: %v %v %v", env.Files, env.Source, env.Type)
+	}
+}
+
+func TestBuildMovesBoundTextAndArrows(t *testing.T) {
+	stored := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", Text: "Box", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "r2", Type: "rectangle", X: ptr(400.0), Y: ptr(0.0)},
+		{Type: "arrow", From: "r1", To: "r2"},
+	}, Options{})
+	// In append mode r2 and the arrow, not sent, stay; the arrow is bound to r1 and must follow it.
+	env, err := Build([]Element{{ID: "r1", Type: "rectangle", X: ptr(500.0), Y: ptr(500.0)}}, Options{Append: true}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1 := byID(env, "r1")
+	if num(r1, "x") != 500 || num(r1, "y") != 500 {
+		t.Errorf("shape not moved: %v", r1)
+	}
+	if text := textOf(env, "r1"); num(text, "x") < 500 || num(text, "y") < 500 {
+		t.Errorf("bound text left behind: %v", text)
+	}
+	// r1 now sits below r2, so the arrow leaves r1's top edge: (500 + w/2, 500).
+	if a := boundArrow(env); num(a, "x") != 500+num(r1, "width")/2 || num(a, "y") != 500 {
+		t.Errorf("arrow start did not follow: %v", a)
+	}
+	if b, _ := boundArrow(env)["startBinding"].(map[string]any); !reflect.DeepEqual(b["fixedPoint"], []any{0.5, 0.0}) {
+		t.Errorf("the binding now names the top side: %v", b)
+	}
+}
+
+func TestBuildMergeStandaloneText(t *testing.T) {
+	stored := mustBuild(t, []Element{{ID: "t", Type: "text", Text: "Hi", X: ptr(0.0), Y: ptr(0.0)}}, Options{})
+	// A text that stands alone is not wrapped to its old box: the box follows the text.
+	env, err := Build([]Element{{ID: "t", Type: "text", Text: "Hello world"}}, Options{}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := byID(env, "t")
+	if text["text"] != "Hello world" || text["originalText"] != "Hello world" || num(text, "width") != 102 || num(text, "height") != 25 || num(text, "x") != 0 {
+		t.Errorf("standalone text after a text change: %v", text)
+	}
+	// A width sent wraps it to that width.
+	env, err = Build([]Element{{ID: "t", Type: "text", Width: ptr(80.0)}}, Options{}, env, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := byID(env, "t"); text["text"] != "Hello\nworld" || num(text, "width") != 80 || num(text, "height") != 50 {
+		t.Errorf("standalone text after a width: %v", text)
+	}
+}
+
+func TestBuildReadsBack(t *testing.T) {
+	// What the plugin reads, the vocabulary reports again: a round trip through the scene JSON and Simplify.
+	env := mustBuild(t, sample(), Options{Direction: DirRight})
+	scene, err := env.Scene()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back := Simplify(mustParse(t, scene))
+	byType := map[string][]Element{}
+	for _, e := range back {
+		byType[e.Type] = append(byType[e.Type], e)
+	}
+	if len(back) != 6 || len(byType["arrow"]) != 2 || len(byType["text"]) != 1 || len(byType["ellipse"]) != 1 {
+		t.Fatalf("read back %+v", back)
+	}
+	start, check := byID(env, "start"), byID(env, "check")
+	ellipse, diamond, rect := byType["ellipse"][0], byType["diamond"][0], byType["rectangle"][0]
+	if ellipse.Text != "Start" || ellipse.Fill != "green" || *ellipse.X != num(start, "x") || ellipse.ID != "start" {
+		t.Errorf("ellipse reads back as %+v", ellipse)
+	}
+	if diamond.Text != "Valid?" || diamond.Group == "" || diamond.Group != rect.Group || rect.Text != "Do the work" || *diamond.Y != num(check, "y") {
+		t.Errorf("grouped shapes read back as %+v, %+v", diamond, rect)
+	}
+	first, second := byType["arrow"][0], byType["arrow"][1]
+	if first.ID != boundArrow(env)["id"] || first.From != "start" || first.To != "check" || first.Text != "go" || first.Arrows != "end" || first.Route != "straight" {
+		t.Errorf("straight arrow reads back as %+v", first)
+	}
+	if second.From != "check" || second.To != "work" || second.Arrows != "both" || second.Route != "elbow" || second.Text != "" {
+		t.Errorf("elbow arrow reads back as %+v", second)
+	}
+	if note := byType["text"][0]; note.Text != "A note" || note.Color != "black" || note.FontSize == nil || *note.FontSize != 20 {
+		t.Errorf("standalone text reads back as %+v", note)
+	}
+}
+
+func TestBuildRefusals(t *testing.T) {
+	stored := mustBuild(t, []Element{{ID: "r1", Type: "rectangle"}}, Options{})
+	if _, err := Build([]Element{{Type: "image"}}, Options{}, stored, buildNow); err == nil || !strings.Contains(err.Error(), `unknown type "image"`) {
+		t.Errorf("type outside the vocabulary: %v", err)
+	}
+	if _, err := Build([]Element{{Type: "arrow", From: "r1", To: "nope"}}, Options{}, stored, buildNow); err == nil || !strings.Contains(err.Error(), `no element "nope"`) {
+		t.Errorf("dangling end: %v", err)
+	}
+	if _, err := Build(nil, Options{Direction: "sideways"}, NewEnvelope(nil), buildNow); err == nil {
+		t.Error("an unknown direction should be refused")
+	}
+}
+
+func TestKnownTypes(t *testing.T) {
+	types := KnownTypes(mustParse(t, readFile(t, "testdata/reference.json")))
+	if types["j3qyTwTt"] != boundText || types["7lXoK5dk"] != "ellipse" || types["Zb9OdtdH"] != "arrow" || types["miD369C7"] != "stickynote" || len(types) != 14 {
+		t.Errorf("known types: %v", types)
+	}
+}

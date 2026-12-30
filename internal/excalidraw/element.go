@@ -124,6 +124,10 @@ func (e Element) check(known map[string]string, seen map[string]bool) error {
 	if !inVocabulary(e.Type) {
 		return &ValidationError{Msg: fmt.Sprintf("unknown type %q; use rectangle, ellipse, diamond, text, arrow or line", e.Type)}
 	}
+	// A new text element with no text would be marked deleted on load; a stored one sent without it keeps its text.
+	if e.Type == "text" && e.Text == "" && !e.stored(known) {
+		return &ValidationError{Msg: "a text element needs text"}
+	}
 	if e.ID != "" {
 		if seen[e.ID] {
 			return &ValidationError{Msg: fmt.Sprintf("duplicate id %q", e.ID)}
