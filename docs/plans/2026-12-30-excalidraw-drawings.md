@@ -495,8 +495,9 @@ Expected: FAIL — undefined: `Layout`.
 1. Rank: over the graph of connectors' `from` → `to` where both are element ids, across the
    request's elements and the stored ones. Rank is the longest path from a source (no incoming
    edge), peeled in order; a cycle with no source of its own is seeded at its first pending
-   element in input order, at rank 0, so a feedback loop still lays out as layers and a new
-   element in a cycle with a stored anchor lands after it. An element in no edge has rank −1.
+   positioned element (stored or placed by the agent), else the first in input order, keeping
+   that element's rank (0 when it has none) — so a feedback loop still lays out as layers and a
+   new element in a cycle with an anchor lands after it. An element in no edge has rank −1.
 2. A rank's column (`right`) or row (`down`) starts 80 past the far edge of the previous rank's
    widest extent: the greatest right edge among rank r−1's elements, plus 80; rank 0 starts at 0.
    A rank with a positioned element starts at that element's `x` instead.
