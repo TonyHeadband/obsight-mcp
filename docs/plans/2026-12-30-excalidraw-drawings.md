@@ -494,14 +494,16 @@ Expected: FAIL — undefined: `Layout`.
 
 1. Rank: over the graph of connectors' `from` → `to` where both are element ids, across the
    request's elements and the stored ones. Rank is the longest path from a source (no incoming
-   edge). Relax at most one pass per element; a cycle ends when the passes run out and the
-   back-edge keeps whatever rank it last gave. An element in no edge has rank −1.
+   edge), peeled in order; a cycle with no source of its own is seeded at its first pending
+   element in input order, at rank 0, so a feedback loop still lays out as layers and a new
+   element in a cycle with a stored anchor lands after it. An element in no edge has rank −1.
 2. A rank's column (`right`) or row (`down`) starts 80 past the far edge of the previous rank's
    widest extent: the greatest right edge among rank r−1's elements, plus 80; rank 0 starts at 0.
    A rank with a positioned element starts at that element's `x` instead.
-3. Within a rank, elements without a position stack in input order from the lowest `y` of the
-   elements of the previous rank that point into this rank (0 when none), each 40 below the
-   previous bottom. `down` is the mirror.
+3. Within a rank, positioned elements advance a cursor past their across-extent (height + 40 for
+   `right`, width + 40 for `down`); elements without a position stack in input order from the
+   lowest `y` of the elements of the previous rank that point into this rank (0 when none), each
+   40 below the previous bottom or the cursor. `down` is the mirror.
 4. Rank −1 without a position: a row (`right`) 80 below the bottom of everything else, from `x`
    0, each 80 after the previous right edge; `down` is the mirror.
 5. Connectors always take their ends from what they name: a bound end is the middle of the facing
