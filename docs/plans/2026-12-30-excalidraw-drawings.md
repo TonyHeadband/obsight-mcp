@@ -1,6 +1,6 @@
 ---
 title: Excalidraw drawings implementation plan
-status: draft
+status: building
 date: 2026-12-30
 spec: ../specs/2026-12-30-excalidraw-drawings-design.md
 ---
