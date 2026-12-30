@@ -32,6 +32,9 @@ complete tool.
 - Positions are optional: an element without coordinates is laid out following the arrows.
 - What a person adds or refines survives an agent's update: elements the vocabulary cannot express,
   and the properties of an element the vocabulary does not cover.
+- The server sizes a labelled shape the way Excalidraw does, measures text with the font's real
+  advances, and reports the layout issues of what it wrote, so an agent can fix what a person
+  would see wrong without a screenshot.
 - The server instructions, tool descriptions, README and the portable skill describe drawing.
 
 ## Non-goals
@@ -192,8 +195,20 @@ excalidraw-plugin: parsed
   leaves any other text in the file alone. In the front matter it sets `updated` and nothing else,
   as `update_note` does.
 
+### The layout check
+
+`Check` reports what a person would see wrong in a scene, with the thresholds and wording of
+Excalidraw's official layout checker for the checks that need no glyph measurement. Errors: a
+label outside its shape (`text_overflow`), a word broken mid-way (`word_break`), an arrow through
+a shape (`arrow_through_shape`, `arrow_inside_bound_shape`). Warnings: a detour, an unbound end
+near a shape, overlapping arrows, labels or shapes, a line through text, cramped text, a diagram
+wider or taller than 3:1. `create_drawing` and `update_drawing` return the issues of the scene
+they wrote, and `check_drawing` reports a stored drawing's. An agent fixes every error before it
+finishes.
+
 ### The other tools
 
+- `check_drawing(path)` returns `issues`.
 - `create_note` and `update_note` refuse a `*.excalidraw.md` path: "this is a drawing; use
   create_drawing or update_drawing". A drawing written through them could be one the plugin cannot
   open.

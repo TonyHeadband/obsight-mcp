@@ -65,7 +65,7 @@ overwrite) and gains three drawing methods; the `server` package gains `create_d
 2. `update_drawing` on a person's drawing, even with the right hash: refused as belonging to a
    person, and the file untouched. Pinned in Task 8 (`TestUpdateDrawingOwnershipAndHash`).
 3. A `.excalidraw.md` file with no drawing section (an empty file a person made): `read_note` and
-   `update_drawing` say so in a sentence, not "internal error". Pinned in Task 9
+   `update_drawing` say so in a sentence, not "internal error". Pinned in Task 10
    (`TestDrawingRefusals`, case `no section`).
 4. Two arrows forming a cycle (`a` → `b` → `a`) in a layout: it must end, with `b` placed after
    `a`. Pinned in Task 4 (`TestLayoutCycle`).
@@ -1356,7 +1356,133 @@ git commit -m "vault: drawings get the notes' file rules, and the notes' tools r
 
 ---
 
-### Task 9: The tools
+### Task 9: The layout check
+
+**Files:**
+- Create: `internal/excalidraw/check.go`, `internal/excalidraw/geometry.go`
+- Test: `internal/excalidraw/check_test.go`
+
+**Interfaces:**
+- Consumes: `Envelope`, `Raw` and its accessors, `Simplify`, `Layout`'s side rule (Tasks 4–6).
+- Produces:
+  - `type Issue struct{ Severity, Code, Element, Message, Fix string }` with JSON names
+    `severity` (`error` | `warning`), `code`, `element` (the Excalidraw id, omitted when the
+    issue is the whole diagram's), `message`, `fix` (omitted when the message already says it).
+  - `func Check(env Envelope) []Issue` — the issues of a scene, errors first, then warnings,
+    each group in scene order. Empty when the scene is clean.
+
+- [ ] **Step 1: Write the failing tests**
+
+```go
+func TestCheckClean(t *testing.T) {
+	env := mustBuild(t, sample(), Options{Direction: DirRight})
+	if issues := Check(env); len(issues) != 0 {
+		t.Fatalf("the sample should be clean: %+v", issues)
+	}
+}
+
+func TestCheckText(t *testing.T) {
+	// A label wider than its box: error text_overflow.
+	env := mustBuild(t, []Element{{Type: "rectangle", Text: "a fairly long label", X: ptr(0.0), Y: ptr(0.0), Width: ptr(60.0), Height: ptr(25.0)}}, Options{})
+	// Build refuses a label that would break a word, so widen the box past one word and let the
+	// plugin's own re-wrap stand in: shrink the stored container after the build.
+	byID(env, rectID(env))["width"] = 30.0
+	issues := Check(env)
+	if len(issues) == 0 || issues[0].Code != "text_overflow" || issues[0].Severity != "error" || !strings.Contains(issues[0].Message, "does not fit inside") {
+		t.Fatalf("%+v", issues)
+	}
+	// A word broken mid-way: error word_break.
+	env = mustBuild(t, []Element{{Type: "rectangle", Text: "Database", X: ptr(0.0), Y: ptr(0.0)}}, Options{})
+	text := textOf(env, rectID(env))
+	text["originalText"], text["text"] = "Database", "Databas\ne"
+	issues = Check(env)
+	if len(issues) == 0 || issues[0].Code != "word_break" {
+		t.Fatalf("%+v", issues)
+	}
+}
+
+func TestCheckArrows(t *testing.T) {
+	// An arrow through a third shape: error arrow_through_shape. A detached end near a shape:
+	// warning unbound_arrow_end. A detour: warning arrow_detour.
+	third := Element{ID: "c", Type: "rectangle", X: ptr(200.0), Y: ptr(40.0), Width: ptr(60.0), Height: ptr(20.0)}
+	env := mustBuild(t, []Element{
+		{ID: "a", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "b", Type: "rectangle", X: ptr(400.0), Y: ptr(0.0)},
+		third,
+		{Type: "arrow", From: "a", To: "b"},
+	}, Options{})
+	codes := issueCodes(Check(env))
+	if !slices.Contains(codes, "arrow_through_shape") {
+		t.Errorf("an arrow from a to b runs through c: %v", codes)
+	}
+	env = mustBuild(t, []Element{{ID: "a", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)}, {Type: "line", FromPoint: &Point{100, 50}, ToPoint: &Point{180, 50}}}, Options{})
+	if codes := issueCodes(Check(env)); !slices.Contains(codes, "unbound_arrow_end") {
+		t.Errorf("a free end on a's edge: %v", codes)
+	}
+	// Diagram too wide: warning diagram_aspect.
+	wide := mustBuild(t, []Element{{ID: "a", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)}, {ID: "b", Type: "rectangle", X: ptr(2000.0), Y: ptr(0.0)}}, Options{})
+	if codes := issueCodes(Check(wide)); !slices.Contains(codes, "diagram_aspect") {
+		t.Errorf("2000 px wide, 100 tall: %v", codes)
+	}
+}
+
+func TestCheckSeverityOrder(t *testing.T) {
+	// Errors come before warnings, whatever their scene order.
+	env := mustBuild(t, []Element{{ID: "a", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)}, {Type: "line", FromPoint: &Point{100, 50}, ToPoint: &Point{180, 50}}}, Options{})
+	byID(env, rectID(env))["width"] = 20.0
+	issues := Check(env)
+	if len(issues) < 2 || issues[0].Severity != "error" || issues[len(issues)-1].Severity != "warning" {
+		t.Fatalf("%+v", issues)
+	}
+}
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `go test ./internal/excalidraw/ -run 'TestCheck' -v`
+Expected: FAIL — undefined: `Check`, `Issue`.
+
+- [ ] **Step 3: Implement `check.go` and `geometry.go`**
+
+Port from Excalidraw's official layout checker
+(`https://raw.githubusercontent.com/excalidraw/cli/master/src/layout/scene-check.ts`): its thresholds,
+severities and message wording, for the checks that need no glyph measurement. Fetch the file
+once and keep its numbers verbatim in constants with a comment naming the source; where its
+wording is quoted below, use it.
+
+| Code | Severity | Rule |
+|---|---|---|
+| `text_overflow` | error | a bound text's box is not inside its container's box, 4 px tolerance: "The label of <id> does not fit inside it. Enlarge the shape or shorten the label." |
+| `word_break` | error | a line of a bound text ends inside a word of `originalText`: "… breaks a word: its box is narrower than the word. Use shorter words, a smaller fontSize, or a wider box." |
+| `arrow_inside_bound_shape` | error | a bound arrow runs inside the shape it is bound to instead of stopping at its edge |
+| `arrow_through_shape` | error | an arrow's path passes more than `EDGE_TOLERANCE` 6 px inside a shape it is not bound to: "Reroute it around the shape (an elbow with a detour, or move the shape), or connect from another side." |
+| `tight_text` | warning | a non-centred label with less than `MIN_TEXT_INSET` 8 px from its box's edge (suggest 12); centred rectangle labels are exempt |
+| `arrow_detour` | warning | path length > direct length × 1.6 + 120: "Leave at least 60px between the shapes' facing sides, or bind the sides that face each other." |
+| `unbound_arrow_end` | warning | an end within 16 px of a shape at least 32 px wide, not bound to it: "… so it detaches when the shape moves." |
+| `arrow_overlap`, `arrow_crossing` | warning | two arrows within 6 px over 40 px; two or more crossings in a diagram |
+| `label_overlap`, `text_overlap`, `line_through_text` | warning | two labels closer than `LABEL_GAP` 6 px; a label or text over a shape it is not bound to; an arrow through a text |
+| `shape_overlap` | warning | two shapes' boxes overlap when neither is the other's container |
+| `diagram_aspect` | warning | wider or taller than 3:1 and at least 1600 px: "too wide to read on one screen. Regenerate it top to bottom." |
+
+`geometry.go` holds the exact geometry for rectangles, diamonds and ellipses (a point inside a
+shape, a segment's depth inside a shape, two segments crossing) and a connector's path length;
+`isDeleted` elements are skipped.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `go test ./internal/excalidraw/ -v`
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add internal/excalidraw/check.go internal/excalidraw/geometry.go internal/excalidraw/check_test.go
+git commit -m "excalidraw: a layout check with the official thresholds, so an agent sees what a person would"
+```
+
+---
+
+### Task 10: The tools
 
 **Files:**
 - Modify: `internal/server/server.go`
@@ -1365,9 +1491,12 @@ git commit -m "vault: drawings get the notes' file rules, and the notes' tools r
 **Interfaces:**
 - Consumes: `vault.CreateDrawing`, `ReadDrawing`, `UpdateDrawing`, `DrawingInput`, `IsDrawing`,
   `ErrDrawingName`, `ErrDrawingPath` (Task 8); `excalidraw.Build`, `Options`, `Element`, `Simplify`,
-  `ErrNoDrawing`, `ErrBrokenDrawing`, `ValidationError` (Tasks 2, 5–7).
-- Produces: tools `create_drawing` and `update_drawing`; `read_note` on a drawing returns
-  `content` as `{"elements": [...]}` from `Simplify`; `list_notes` entries carry `kind`.
+  `ErrNoDrawing`, `ErrBrokenDrawing`, `ValidationError` (Tasks 2, 5–7); `excalidraw.Check`, `Issue`
+  (Task 9).
+- Produces: tools `create_drawing`, `update_drawing` and `check_drawing`; the first two return
+  `issues` from `Check` on the scene they wrote (an empty list when clean); `read_note` on a
+  drawing returns `content` as `{"elements": [...]}` from `Simplify`; `list_notes` entries carry
+  `kind`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1386,9 +1515,22 @@ func TestCreateDrawing(t *testing.T) {
 	if m["path"] != "Excalidraw/flow.excalidraw.md" || m["embed"] != "![[flow.excalidraw]]" || m["hash"] == "" {
 		t.Fatalf("%v", m)
 	}
+	if issues, ok := m["issues"].([]any); !ok || len(issues) != 0 {
+		t.Fatalf("a clean drawing returns an empty list of issues: %v", m["issues"])
+	}
 	raw, _ := os.ReadFile(filepath.Join(e.root, "Excalidraw", "flow.excalidraw.md"))
 	if !strings.Contains(string(raw), "author: hermes\n") || !strings.Contains(string(raw), "excalidraw-plugin: parsed\n") {
 		t.Fatalf("file:\n%s", raw)
+	}
+}
+
+func TestCheckDrawing(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	structured(t, call(t, cs, "create_drawing", drawingArgs()))
+	m := structured(t, call(t, cs, "check_drawing", map[string]any{"path": "Excalidraw/flow.excalidraw.md"}))
+	if issues, ok := m["issues"].([]any); !ok || len(issues) != 0 {
+		t.Fatalf("%v", m)
 	}
 }
 
@@ -1487,7 +1629,7 @@ func TestListNotesKind(t *testing.T) {
 ```
 
 Update `TestToolList`'s `want` to
-`[]string{"create_drawing", "create_note", "list_conflicts", "list_notes", "move_note", "read_note", "search", "update_drawing", "update_note"}`.
+`[]string{"check_drawing", "create_drawing", "create_note", "list_conflicts", "list_notes", "move_note", "read_note", "search", "update_drawing", "update_note"}`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -1502,8 +1644,14 @@ Expected: FAIL — `create_drawing` is not a tool.
   - `drawingOut{ Path, Hash, Embed string }`; `updateOut` reused for `update_drawing`.
 - `createDrawing`: `hindsight` and `source` as `create`; folder and path as `create`;
   `excalidraw.Build(in.Elements, excalidraw.Options{Direction: in.Direction}, excalidraw.NewEnvelope(nil), a.now())`;
-  `v.CreateDrawing`; `embed` is `![[` + the file name without `.excalidraw.md` + `.excalidraw]]`.
-- `updateDrawing`: `v.UpdateDrawing` with `apply` calling `Build(in.Elements, Options{Direction, Append}, f.Envelope(), a.now())`.
+  `v.CreateDrawing`; `embed` is `![[` + the file name without `.excalidraw.md` + `.excalidraw]]`;
+  `issues` is `excalidraw.Check` of the scene written, never nil.
+- `updateDrawing`: `v.UpdateDrawing` with `apply` calling `Build(in.Elements, Options{Direction, Append}, f.Envelope(), a.now())`;
+  `issues` likewise from the scene `apply` returned.
+- `checkDrawing`: `v.ReadDrawing`, then `excalidraw.Check(f.Envelope())` — the issues of a stored
+  drawing, without writing. Description: "Report the layout issues of a drawing: errors (a label
+  outside its shape, an arrow through a shape, a broken word) and warnings (detours, overlaps, a
+  diagram too wide). Fix every error before finishing a drawing."
 - `read`: `vault.IsDrawing(in.Path)` → `ReadDrawing`; `Content` is the JSON of
   `struct{ Elements []excalidraw.Element }{Simplify(f.Envelope())}`.
 - `list`: `Kind` on `entryOut`.
@@ -1533,23 +1681,23 @@ git commit -m "server: create_drawing and update_drawing, and read_note reads a 
 
 ---
 
-### Task 10: Guidance
+### Task 11: Guidance
 
 **Files:**
-- Modify: `internal/server/instructions.go`, `internal/server/server.go` (descriptions, if Task 9 left them short), `skills/obsight/SKILL.md`, `README.md`
+- Modify: `internal/server/instructions.go`, `internal/server/server.go` (descriptions, if Task 10 left them short), `skills/obsight/SKILL.md`, `README.md`
 - Test: `internal/server/server_test.go` (`TestServerInstructions`, `TestToolDescriptionsCarryRules`)
 
 **Interfaces:**
-- Consumes: the tools of Task 9.
+- Consumes: the tools of Task 10 and the check of Task 9.
 
 - [ ] **Step 1: Write the failing tests**
 
 Add to `TestServerInstructions`'s `wants`: `"create_drawing"`, `"positions are optional"`,
-`"send only what changes"`, `"strokes and images the user drew are kept"`. Add to
-`TestToolDescriptionsCarryRules`'s `checks`:
+`"send only what changes"`, `"strokes and images the user drew are kept"`, `"issues"`,
+`"fix every error"`. Add to `TestToolDescriptionsCarryRules`'s `checks`:
 `"create_drawing": {"folder", "never overwrites", "positions"}`,
-`"update_drawing": {"read_note", "expected_hash", "send only what changes"}`, and to
-`"read_note"`: `"drawing"`.
+`"update_drawing": {"read_note", "expected_hash", "send only what changes"}`,
+`"check_drawing": {"errors", "warnings"}`, and to `"read_note"`: `"drawing"`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -1561,17 +1709,33 @@ Expected: FAIL — instructions missing "create_drawing".
 - Instructions (`instructions.go`), after the "To change a note" line:
 
 ```
-- To draw (a diagram, a flowchart, a sketch), call create_drawing with elements: rectangles, ellipses and diamonds with text, text, arrows and lines with from, to and a label. Positions are optional: elements without x and y follow the arrows, left to right or top to bottom (direction). The user opens the drawing in Obsidian.
+- To draw (a diagram, a flowchart, a sketch), call create_drawing with elements: rectangles, ellipses and diamonds with text, text, arrows and lines with from, to and a label. Positions are optional: elements without x and y follow the arrows, left to right or top to bottom (direction). Leave the size of a labelled shape to the server. The user opens the drawing in Obsidian.
 - To change a drawing: read_note returns its elements in the same vocabulary; call update_drawing with expected_hash and send only what changes (an element's id keeps everything you do not mention). Elements you do not send are removed unless append is true; strokes and images the user drew are kept for you.
+- create_drawing and update_drawing return issues from a layout check, and check_drawing reports a stored drawing's: an error (a label outside its shape, an arrow through a shape, a broken word) means the drawing is wrong — fix every error before you finish; warnings are worth a look.
 ```
 
-- `skills/obsight/SKILL.md`: a "Draw" section after "Change agent-owned notes": when to draw,
-  the flowchart example (`drawingArgs`'s three elements), positions optional, read before changing,
-  send only what changes, and that a drawing embeds in a note with `![[name.excalidraw]]`.
-- `README.md`: the tools table gains both tools and `read_note`'s drawing behaviour and
-  `list_notes`'s `kind`; the front matter table gains `excalidraw-plugin`; a "Drawings" section
-  under "Notes and front matter" with the vocabulary table from the spec, the compressed form, and
-  the ownership rule as for notes.
+- `skills/obsight/SKILL.md`: a "Draw" section after "Change agent-owned notes", written from
+  the research in `.superpowers/sdd/2026-12-30-excalidraw-drawings/research-excalidraw-skills.md`
+  (its "Worth adopting" list for the skill text, §b): when to draw and the flowchart example
+  (`drawingArgs`'s three elements); **let the server size a labelled shape** (omit width and
+  height) and why — an ellipse fits only about 0.65 of its width in text, a diamond half; the
+  width rule (Excalifont is about 0.5 × fontSize per character, 0.7 for capitals) and "\n" for
+  intentional breaks, labels of at most 20 characters on a line, arrow labels of at most 12; the
+  spacing numbers (ranks 72–120 apart, 60 between siblings, 120 when an arrow has a label); arrow
+  rules — bind by `from`/`to`, an elbow between two shapes on one row is a straight line by
+  design, so `elbow` is for shapes on different rows or columns, straight otherwise, dashed for
+  async, dotted for weak; fonts (16 for labels, 20 for titles, never below 14, no emoji); titles
+  and annotations as free-standing text, never the label of a zone rectangle; the planning step
+  from the most-installed skill (map each concept to a pattern — fan-out, convergence, timeline,
+  cycle — and ask whether the structure still communicates without its text); the order of work
+  (zones, shapes with text, arrows by id, annotations); and the loop: read `issues`, fix every
+  error, re-check, and say what you fixed. Plus read before changing, send only what changes, and
+  that a drawing embeds in a note with `![[name.excalidraw]]`.
+- `README.md`: the tools table gains the three tools, `issues` on the drawing tools and
+  `read_note`'s drawing behaviour and `list_notes`'s `kind`; the front matter table gains
+  `excalidraw-plugin`; a "Drawings" section under "Notes and front matter" with the vocabulary
+  table from the spec, the layout check and its issue codes, the compressed form, and the
+  ownership rule as for notes.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -1587,7 +1751,7 @@ git commit -m "docs: tell agents, where they read it, how to draw"
 
 ---
 
-### Task 11: Roll out and check the live vault
+### Task 12: Roll out and check the live vault
 
 **Files:**
 - Modify outside this repo: the deployment of obsight-mcp in the `proxima-station-apps` clone under `/mnt/storage/Development` (the only clone); the installed copies of `skills/obsight/SKILL.md` on each machine
@@ -1617,7 +1781,8 @@ deployment, commit with a message that says why, push on the owner's word; follo
 In a session opened after the rollout:
 
 - `create_drawing` with `path: "Excalidraw/rollout-check.excalidraw.md"` and `drawingArgs`'
-  elements succeeds; the owner opens it in Obsidian: text fits, arrows bind, labels sit on arrows.
+  elements succeeds with no issues; the owner opens it in Obsidian: text fits, arrows bind,
+  labels sit on arrows. `check_drawing` on it returns no errors.
 - The owner edits it (moves a box, draws a stroke) and saves. `read_note` returns the moved box and
   lists the stroke; `update_drawing` with that hash changes a text; the stroke survives.
 - Tell the owner they can delete the check drawing.
