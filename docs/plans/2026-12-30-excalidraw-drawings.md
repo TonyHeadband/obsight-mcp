@@ -51,7 +51,7 @@ overwrite) and gains three drawing methods; the `server` package gains `create_d
 - Numbers in a raw element are `float64` everywhere, whether decoded or written.
 - Refusal copy, fixed by the spec:
   - notes tools on a drawing: `this is a drawing; use create_drawing or update_drawing`
-  - a path that must be a drawing: `a drawing's path must end in .excalidraw.md`
+  - a path that must be a drawing, or must not be one: `a drawing's path ends in .excalidraw.md and a note's does not`
   - no folder or path: `choose the folder this drawing belongs to, or an exact path; ask the user
     when you cannot tell`
 - No homelab-specific names, hosts or IPs in the repo. The reference drawing's content is the
@@ -1187,7 +1187,7 @@ git commit -m "excalidraw: read and write the plugin's .excalidraw.md, compresse
 **Interfaces:**
 - Consumes: `excalidraw.Element`, `Envelope`, `File`, `New`, `Parse`, `ErrNoDrawing`, `ErrBrokenDrawing` (Tasks 5–7); `owned`, `Resolve`, `clean`, `slug`, `writeNew`, `writeAtomic`, `ErrExists`, `ErrNotOwner`, `ErrStale`, `ErrNoTarget` (existing).
 - Produces:
-  - `var ErrDrawingName = errors.New("a drawing's path must end in .excalidraw.md")`,
+  - `var ErrDrawingName = errors.New("a drawing's path ends in .excalidraw.md and a note's does not")`,
     `var ErrDrawingPath = errors.New("this is a drawing; use create_drawing or update_drawing")`,
     `func IsDrawing(rel string) bool`.
   - `type DrawingInput struct{ Path, Folder, Title, Source string; Tags []string; Hindsight note.Kind; Env excalidraw.Envelope }`.
@@ -1601,7 +1601,7 @@ func TestDrawingRefusals(t *testing.T) {
 	}{
 		{"create_note on a drawing", "create_note", map[string]any{"path": "x.excalidraw.md", "body": "junk"}, "this is a drawing; use create_drawing or update_drawing"},
 		{"update_note on a drawing", "update_note", map[string]any{"path": "empty.excalidraw.md", "expected_hash": "x", "body": "junk"}, "this is a drawing; use create_drawing or update_drawing"},
-		{"path not a drawing", "create_drawing", map[string]any{"path": "x.md", "elements": []any{}}, "a drawing's path must end in .excalidraw.md"},
+		{"path not a drawing", "create_drawing", map[string]any{"path": "x.md", "elements": []any{}}, "a drawing's path ends in .excalidraw.md"},
 		{"no folder or path", "create_drawing", map[string]any{"title": "T"}, "choose the folder this drawing belongs to, or an exact path; ask the user when you cannot tell"},
 		{"bad type", "create_drawing", map[string]any{"folder": "Excalidraw", "elements": []any{map[string]any{"type": "blob"}}}, `unknown type "blob"`},
 		{"no section", "read_note", map[string]any{"path": "empty.excalidraw.md"}, "no Excalidraw drawing section"},
