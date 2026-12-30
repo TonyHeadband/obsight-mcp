@@ -473,9 +473,9 @@ func TestLayoutCycle(t *testing.T) {
 }
 
 func TestLayoutConnectorEnds(t *testing.T) {
-	// a above b: the arrow leaves a's bottom edge (100, 100) and enters b's top edge (100, 350).
+	// a above b: the arrow leaves a's bottom edge (100, 100) and enters b's top edge (100, 300).
 	a := Layout([]Element{arrow("a", "b")}, DirRight, []Element{shape("a", 0, 0), shape("b", 0, 300)})[0]
-	if a.FromPoint.X != 100 || a.FromPoint.Y != 100 || a.ToPoint.X != 100 || a.ToPoint.Y != 350 || *a.Width != 0 || *a.Height != 250 {
+	if a.FromPoint.X != 100 || a.FromPoint.Y != 100 || a.ToPoint.X != 100 || a.ToPoint.Y != 300 || *a.Width != 0 || *a.Height != 200 {
 		t.Errorf("bound arrow %v → %v, size %v %v", *a.FromPoint, *a.ToPoint, *a.Width, *a.Height)
 	}
 	free := Layout([]Element{{Type: "line", FromPoint: &Point{5, 7}, ToPoint: &Point{25, 2}}}, DirRight, nil)[0]
