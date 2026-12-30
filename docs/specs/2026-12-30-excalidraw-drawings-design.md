@@ -97,7 +97,7 @@ complete tool.
 | `color`, `fill` | all | Stroke and background. A name (`black`, `white`, `gray`, `brown`, `red`, `pink`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`) or `#rrggbb`; `fill` also `none`. |
 | `stroke` | all | `solid` (default), `dashed`, `dotted`. |
 | `fontSize` | text-bearing | Default 20. |
-| `from`, `to` | arrows, lines | Element ids, or points `{"x": 0, "y": 0}`. Bound to the elements they name. |
+| `from`, `to` | arrows, lines | Element ids: the connector binds to the elements it names. A free end is `from_point` or `to_point`, `{"x": 0, "y": 0}`. |
 | `arrows` | arrows, lines | `end` (default for an arrow), `start`, `both`, `none` (default for a line). |
 | `route` | arrows, lines | `straight` (default), `elbow`, `curved`. |
 | `group` | all | Elements sharing a name form one Excalidraw group. |
@@ -115,8 +115,9 @@ that shows the drawing in a note.
 ### Reading
 
 `read_note` on a `*.excalidraw.md` file returns `content` as JSON: every element with its `id`,
-`type`, `text`, position, size, colours, `stroke`, `fontSize`, `arrows`, `route`, `group`, `from`
-and `to`, as the table above defines them. `hash` is of the file's bytes, as for notes.
+`type`, `text`, position, size, colours, `stroke`, `fontSize`, `arrows`, `route`, `group`, `from`,
+`to`, `from_point` and `to_point`, as the table above defines them. `content` is
+`{"elements": [...]}`. `hash` is of the file's bytes, as for notes.
 
 - A shape or an arrow with its bound text is one element. `id` is the Excalidraw element id.
 - A colour the names do not cover is reported as `#rrggbb`.
