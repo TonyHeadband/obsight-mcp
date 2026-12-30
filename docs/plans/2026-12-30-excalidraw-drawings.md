@@ -803,7 +803,8 @@ func TestBuildExpandsStructures(t *testing.T) {
 	for _, raw := range env.Elements {
 		role := Role(raw)
 		counts[role]++
-		if got := strings.Join(sortedKeys(raw), ","); got != strings.Join(keys[role], ",") {
+		// index is left out of new elements (Excalidraw assigns it), so the comparison is minus index.
+		if got := strings.Join(without(sortedKeys(raw), "index"), ","); got != strings.Join(without(keys[role], "index"), ",") {
 			t.Errorf("%s keys differ from the reference:\n got %s", role, got)
 		}
 		if raw["isDeleted"] != false || num(raw, "version") != 1 || num(raw, "updated") != 1_800_000_000_000 {
@@ -910,7 +911,8 @@ func TestBuildMovesBoundTextAndArrows(t *testing.T) {
 		{ID: "r2", Type: "rectangle", X: ptr(400.0), Y: ptr(0.0)},
 		{Type: "arrow", From: "r1", To: "r2"},
 	}, Options{})
-	env, err := Build([]Element{{ID: "r1", Type: "rectangle", X: ptr(500.0), Y: ptr(500.0)}}, Options{}, stored, buildNow)
+	// replace mode would remove the unsent arrow (TestBuildReplaceAndAppend pins that), so this runs appended.
+	env, err := Build([]Element{{ID: "r1", Type: "rectangle", X: ptr(500.0), Y: ptr(500.0)}}, Options{Append: true}, stored, buildNow)
 	if err != nil {
 		t.Fatal(err)
 	}
