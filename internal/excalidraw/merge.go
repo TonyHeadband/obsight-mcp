@@ -64,7 +64,7 @@ func (b *builder) merge(sent, full Element) {
 	texts := b.texts[id]
 	if sent.Text != "" || sent.FontSize != nil || sent.Width != nil || sent.Height != nil {
 		if len(texts) == 0 && sent.Text != "" {
-			b.add(b.newText(randomID(), id, full.Text, fontSize(full), raw.str("strokeColor"), raw["groupIds"]), id)
+			b.add(b.newText(b.newID(textIDLen), id, full.Text, fontSize(full), raw.str("strokeColor"), raw["groupIds"]), id)
 			texts = b.texts[id]
 		}
 		for _, text := range texts {
@@ -72,7 +72,8 @@ func (b *builder) merge(sent, full Element) {
 				setFontSize(text, *full.FontSize)
 			}
 			if sent.Text != "" {
-				text["originalText"] = full.Text
+				// The plugin re-seeds a text from rawText when it loads a file: it follows originalText.
+				text["originalText"], text["rawText"] = full.Text, full.Text
 			}
 		}
 		b.refit[id] = true
@@ -105,14 +106,14 @@ func (b *builder) mergeConnector(sent, full Element, raw Raw) {
 		return
 	}
 	if len(b.texts[id]) == 0 && sent.Text != "" {
-		b.add(b.newText(randomID(), id, full.Text, fontSize(full), raw.str("strokeColor"), raw["groupIds"]), id)
+		b.add(b.newText(b.newID(textIDLen), id, full.Text, fontSize(full), raw.str("strokeColor"), raw["groupIds"]), id)
 	}
 	for _, text := range b.texts[id] {
 		if sent.FontSize != nil {
 			setFontSize(text, *full.FontSize)
 		}
 		if sent.Text != "" {
-			text["originalText"] = full.Text
+			text["originalText"], text["rawText"] = full.Text, full.Text
 		}
 	}
 	b.refit[id] = true
@@ -123,13 +124,14 @@ func (b *builder) mergeConnector(sent, full Element, raw Raw) {
 // is sent, which the text wraps to.
 func (b *builder) mergeText(sent, full Element, raw Raw) {
 	if raw.str("originalText") == "" {
-		raw["originalText"] = raw.str("text") // a file the plugin wrote before originalText
+		// A file the plugin wrote before originalText; rawText follows it, as it does below.
+		raw["originalText"], raw["rawText"] = raw.str("text"), raw.str("text")
 	}
 	if sent.FontSize != nil {
 		setFontSize(raw, *full.FontSize)
 	}
 	if sent.Text != "" {
-		raw["originalText"] = full.Text
+		raw["originalText"], raw["rawText"] = full.Text, full.Text
 	}
 	if sent.Text == "" && sent.FontSize == nil && sent.Width == nil {
 		return

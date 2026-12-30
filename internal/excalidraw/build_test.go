@@ -29,7 +29,7 @@ func TestBuildExpandsStructures(t *testing.T) {
 	counts := map[string]int{}
 	groups := map[string]bool{}
 	ids := map[string]bool{}
-	named := map[string]bool{"start": true, "check": true, "work": true} // the ids the sample chose; the rest are the plugin's
+	named := map[string]bool{"start": true, "check": true, "work": true} // the ids the sample chose for its shapes; the rest are the plugin's
 	for _, raw := range env.Elements {
 		role := Role(raw)
 		counts[role]++
@@ -39,10 +39,16 @@ func TestBuildExpandsStructures(t *testing.T) {
 		if raw["isDeleted"] != false || num(raw, "version") != 1 || num(raw, "updated") != 1_800_000_000_000 || num(raw, "created") != 1_800_000_000_000 {
 			t.Errorf("defaults wrong in %v", raw)
 		}
-		if id := raw.str("id"); ids[id] || (len(id) != 20 && !named[id]) {
-			t.Errorf("id %q is not a fresh 20-character id", id)
+		// A text element's id is 8 characters, as the plugin's reader of Text Elements expects; any other element's is 20, Excalidraw's own.
+		id := raw.str("id")
+		isText, want := raw.str("type") == "text", 20
+		if isText {
+			want = 8
 		}
-		ids[raw.str("id")] = true
+		if ids[id] || (len(id) != want && !named[id]) || strings.IndexFunc(id, func(r rune) bool { return !strings.ContainsRune(idAlphabet, r) }) >= 0 {
+			t.Errorf("id %q is not a fresh %d-character id of the alphabet", id, want)
+		}
+		ids[id] = true
 		switch role {
 		case "arrow", "arrow-elbow":
 			if raw["startBinding"] == nil || raw["endBinding"] == nil {
@@ -337,21 +343,28 @@ func TestBuildMovesBoundTextAndArrows(t *testing.T) {
 
 func TestBuildMergeStandaloneText(t *testing.T) {
 	stored := mustBuild(t, []Element{{ID: "t", Type: "text", Text: "Hi", X: ptr(0.0), Y: ptr(0.0)}}, Options{})
+	// The name stood for the text in the request; what reads back is the id the build gave it.
+	var id string
+	for _, e := range Simplify(stored) {
+		if e.Type == "text" {
+			id = e.ID
+		}
+	}
 	// A text that stands alone is not wrapped to its old box: the box follows the text.
-	env, err := Build([]Element{{ID: "t", Type: "text", Text: "Hello world"}}, Options{}, stored, buildNow)
+	env, err := Build([]Element{{ID: id, Type: "text", Text: "Hello world"}}, Options{}, stored, buildNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := byID(env, "t")
+	text := byID(env, id)
 	if text["text"] != "Hello world" || text["originalText"] != "Hello world" || num(text, "width") != 102 || num(text, "height") != 25 || num(text, "x") != 0 {
 		t.Errorf("standalone text after a text change: %v", text)
 	}
 	// A width sent wraps it to that width.
-	env, err = Build([]Element{{ID: "t", Type: "text", Width: ptr(80.0)}}, Options{}, env, buildNow)
+	env, err = Build([]Element{{ID: id, Type: "text", Width: ptr(80.0)}}, Options{}, env, buildNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := byID(env, "t"); text["text"] != "Hello\nworld" || num(text, "width") != 80 || num(text, "height") != 50 {
+	if text := byID(env, id); text["text"] != "Hello\nworld" || num(text, "width") != 80 || num(text, "height") != 50 {
 		t.Errorf("standalone text after a width: %v", text)
 	}
 }
@@ -499,6 +512,67 @@ func TestBuildMergeColourFollowsText(t *testing.T) {
 	}
 	if textOf(env, "shared")["strokeColor"] != Palette["green"] {
 		t.Errorf("the text should follow the second change too: %v", textOf(env, "shared"))
+	}
+}
+
+func TestBuildTextIDs(t *testing.T) {
+	// A name the agent gives a text stands for it within the request: the plugin renames a text whose id is not its own 8 characters, so the text takes one, and a connector naming it follows.
+	env := mustBuild(t, []Element{
+		{ID: "title", Type: "text", Text: "Hello", X: ptr(0.0), Y: ptr(0.0)},
+		{Type: "arrow", From: "title", ToPoint: &Point{300, 50}},
+	}, Options{})
+	var text Raw
+	for _, raw := range env.Elements {
+		if raw["type"] == "text" {
+			text = raw
+		}
+	}
+	if text == nil || text["text"] != "Hello" || len(text.str("id")) != 8 || byID(env, "title") != nil {
+		t.Fatalf("the text should be written under an 8-character id, not the name: %v", text)
+	}
+	if b, _ := boundArrow(env)["startBinding"].(map[string]any); b["elementId"] != text["id"] {
+		t.Errorf("the arrow should be bound to the text under its new id: %v", b)
+	}
+	if text["rawText"] != "Hello" || text["originalText"] != "Hello" {
+		t.Errorf("rawText equals originalText on create: %v", text)
+	}
+}
+
+func TestBuildRawTextFollowsText(t *testing.T) {
+	// The plugin re-seeds a text from rawText when it loads a file, so a stale one would revert an agent's change: rawText follows originalText.
+	stored := mustBuild(t, sample(), Options{})
+	for _, raw := range stored.Elements {
+		if raw["type"] == "text" && raw["rawText"] != raw["originalText"] {
+			t.Errorf("on create, rawText %q is not originalText %q", raw["rawText"], raw["originalText"])
+		}
+	}
+	var note, label string
+	for _, raw := range stored.Elements {
+		if raw["type"] == "text" && raw["containerId"] == nil {
+			note = raw.str("id")
+		}
+	}
+	label = labelOf(stored).str("containerId")
+	env, err := Build([]Element{
+		{ID: "work", Type: "rectangle", Text: "changed"},
+		{ID: label, Type: "arrow", Text: "went"},
+		{ID: note, Type: "text", Text: "new note"},
+	}, Options{Append: true}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what string
+		text Raw
+	}{
+		{"a shape's text", textOf(env, "work")},
+		{"an arrow's label", textOf(env, label)},
+		{"a text that stands alone", byID(env, note)},
+	} {
+		want := map[string]string{"a shape's text": "changed", "an arrow's label": "went", "a text that stands alone": "new note"}[c.what]
+		if c.text == nil || c.text["rawText"] != want || c.text["originalText"] != want {
+			t.Errorf("%s after a text change: %v, want rawText and originalText %q", c.what, c.text, want)
+		}
 	}
 }
 

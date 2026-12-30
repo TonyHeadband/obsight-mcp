@@ -19,16 +19,17 @@ type Options struct {
 // Build turns the elements an agent sent into the scene they make with the
 // stored one. A new element, whose id names nothing stored, is expanded into
 // the plugin's structures, sized from its text and laid out when it has no
-// position. A stored one is copied and takes only the fields sent, so that
-// nothing done to it outside the vocabulary is undone; a shape that moves or
-// resizes takes its bound text with it, and the connectors bound to it are
-// routed again. Without opt.Append, a stored element of the vocabulary's
-// types that was not sent is removed with its text, and a connector bound to
-// it loses that binding; elements of other types stay in both modes. The
-// result keeps the stored order, then the new elements each followed by its
-// text, in a new envelope with the stored files. A refusal from Validate is
-// returned before anything is built. now is the created and updated of what
-// is written.
+// position; a text element's id is the plugin's own, 8 characters, so the
+// name an agent gives a text stands for it within the request only. A stored
+// one is copied and takes only the fields sent, so that nothing done to it
+// outside the vocabulary is undone; a shape that moves or resizes takes its
+// bound text with it, and the connectors bound to it are routed again.
+// Without opt.Append, a stored element of the vocabulary's types that was not
+// sent is removed with its text, and a connector bound to it loses that
+// binding; elements of other types stay in both modes. The result keeps the
+// stored order, then the new elements each followed by its text, in a new
+// envelope with the stored files. A refusal from Validate is returned before
+// anything is built. now is the created and updated of what is written.
 func Build(in []Element, opt Options, stored Envelope, now time.Time) (Envelope, error) {
 	b := newBuilder(opt, stored, now)
 	if err := Validate(in, opt.Direction, b.known); err != nil {
@@ -81,6 +82,7 @@ type builder struct {
 	refit   map[string]bool   // the containers whose text is laid out again
 	groups  map[string]string // the group id a group name has in this build
 	own     map[string]bool   // the group names the stored elements carry
+	taken   map[string]bool   // the ids spoken for, so that one the build makes is new
 }
 
 func newBuilder(opt Options, stored Envelope, now time.Time) *builder {
@@ -88,7 +90,7 @@ func newBuilder(opt Options, stored Envelope, now time.Time) *builder {
 		ms: float64(now.UnixMilli()), append: opt.Append, dir: opt.Direction, known: KnownTypes(stored),
 		orig: map[string]Raw{}, simple: map[string]Element{}, raw: map[string]Raw{}, texts: map[string][]Raw{},
 		edited: map[string]bool{}, moved: map[string]bool{}, reroute: map[string]bool{}, refit: map[string]bool{},
-		groups: map[string]string{}, own: map[string]bool{},
+		groups: map[string]string{}, own: map[string]bool{}, taken: map[string]bool{},
 	}
 	for _, raw := range stored.Elements {
 		id := raw.str("id")
@@ -115,10 +117,12 @@ func newBuilder(opt Options, stored Envelope, now time.Time) *builder {
 	return b
 }
 
-// run is Build's steps, in order: size and place the request, expand or merge
-// each element, route the connectors, remove what replace mode drops, list
-// the bindings again, lay the bound text out again, and version the changes.
+// run is Build's steps, in order: give new texts their ids, size and place
+// the request, expand or merge each element, route the connectors, remove
+// what replace mode drops, list the bindings again, lay the bound text out
+// again, and version the changes.
 func (b *builder) run(in []Element) {
+	in = b.nameTexts(in)
 	sized := b.size(in)
 	laid := Layout(sized, b.dir, b.stored)
 	full := make([]Element, len(in))
@@ -154,6 +158,7 @@ func (b *builder) isStored(id string) bool {
 func (b *builder) add(raw Raw, container string) {
 	id := raw.str("id")
 	b.raw[id] = raw
+	b.taken[id] = true
 	b.scene = append(b.scene, raw)
 	if container != "" {
 		b.texts[container] = append(b.texts[container], raw)

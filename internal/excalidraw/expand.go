@@ -1,6 +1,41 @@
 package excalidraw
 
-import "math/rand/v2"
+import (
+	"math/rand/v2"
+	"slices"
+)
+
+// nameTexts gives a new text element that stands alone its id, in place of
+// the name the agent gave it or of nothing. The plugin reads only
+// 8-character text ids from the Text Elements section and renames any other,
+// marking the file dirty; so a text takes an id of its own, and its name
+// stands for it within the request only: a connector naming it follows. A
+// name that is a stored element's id is that element's and is left alone.
+func (b *builder) nameTexts(in []Element) []Element {
+	out := slices.Clone(in)
+	renamed := map[string]string{}
+	for i := range out {
+		if out[i].Type != "text" || b.isStored(out[i].ID) {
+			continue
+		}
+		id := b.newID(textIDLen)
+		if name := out[i].ID; name != "" {
+			renamed[name] = id
+		}
+		out[i].ID = id
+	}
+	for i := range out {
+		if out[i].IsConnector() {
+			if to, ok := renamed[out[i].From]; ok {
+				out[i].From = to
+			}
+			if to, ok := renamed[out[i].To]; ok {
+				out[i].To = to
+			}
+		}
+	}
+	return out
+}
 
 // expand writes e, a new element in its final box, as the plugin's
 // structures: its raw element by role, and a text element bound to it when
@@ -10,7 +45,7 @@ import "math/rand/v2"
 func (b *builder) expand(e Element, given bool) string {
 	id := e.ID
 	if id == "" {
-		id = randomID()
+		id = b.newID(idLen)
 	}
 	b.supersede(id)
 	switch {
@@ -23,7 +58,7 @@ func (b *builder) expand(e Element, given bool) string {
 		b.add(b.newShape(id, e), "")
 	}
 	if e.Text != "" && e.Type != "text" {
-		b.add(b.newText(randomID(), id, e.Text, fontSize(e), b.raw[id].str("strokeColor"), b.raw[id]["groupIds"]), id)
+		b.add(b.newText(b.newID(textIDLen), id, e.Text, fontSize(e), b.raw[id].str("strokeColor"), b.raw[id]["groupIds"]), id)
 		b.refit[id] = true
 	}
 	return id
@@ -126,7 +161,7 @@ func (b *builder) groupID(name string) string {
 	if id, ok := b.groups[name]; ok {
 		return id
 	}
-	id := randomID()
+	id := b.newID(idLen)
 	if b.own[name] {
 		id = name
 	}
@@ -185,12 +220,27 @@ func setRoute(raw Raw, route string) {
 	}
 }
 
-const idAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+const (
+	idAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	idLen      = 20 // Excalidraw's own id
+	textIDLen  = 8  // a text element's id, as the plugin's reader of Text Elements expects
+)
 
-// randomID is an id as Excalidraw makes one: 20 characters, letters and
-// digits.
-func randomID() string {
-	id := make([]byte, 20)
+// newID is an id no element of the scene or of the request has, n characters
+// of the alphabet: idLen for a shape or a connector, as Excalidraw makes one,
+// textIDLen for a text, which the plugin would otherwise rename on load.
+func (b *builder) newID(n int) string {
+	for {
+		if id := randomID(n); !b.taken[id] {
+			b.taken[id] = true
+			return id
+		}
+	}
+}
+
+// randomID is n characters of the alphabet, chosen at random.
+func randomID(n int) string {
+	id := make([]byte, n)
 	for i := range id {
 		id[i] = idAlphabet[rand.Int32N(int32(len(idAlphabet)))]
 	}
