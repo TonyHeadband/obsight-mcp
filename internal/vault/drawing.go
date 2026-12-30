@@ -15,7 +15,9 @@ import (
 )
 
 var (
-	ErrDrawingName = errors.New("a drawing's path must end in .excalidraw.md")
+	// ErrDrawingName refuses a path of the wrong kind: a drawing's ends in
+	// .excalidraw.md and a note's does not.
+	ErrDrawingName = errors.New("a drawing's path ends in .excalidraw.md and a note's does not")
 	// ErrDrawingPath is how the notes' tools refuse a drawing. A drawing's
 	// body is the plugin's sections, so one written as a note could be a file
 	// the plugin cannot open.
@@ -25,6 +27,24 @@ var (
 // IsDrawing reports whether rel is a drawing's path: one ending in
 // .excalidraw.md, as the Obsidian Excalidraw plugin names its files.
 func IsDrawing(rel string) bool { return strings.HasSuffix(rel, ".excalidraw.md") }
+
+// flowTags is fm as YAML without its fences, with the tags in flow style as
+// the Excalidraw plugin writes a drawing's. Every other key is as
+// yaml.Marshal writes it, so a drawing's front matter is a note's but for the
+// tags; a note's own stay the block list.
+func flowTags(fm frontMatter) ([]byte, error) {
+	var doc yaml.Node
+	if err := doc.Encode(fm); err != nil {
+		return nil, err
+	}
+	// The mapping's Content alternates keys and values.
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		if doc.Content[i].Value == "tags" {
+			doc.Content[i+1].Style = yaml.FlowStyle
+		}
+	}
+	return yaml.Marshal(&doc)
+}
 
 // DrawingInput is a new drawing. Path wins; without it the drawing goes to
 // Folder under a slug of Title, with .excalidraw.md as its ending. Env is the
@@ -51,7 +71,7 @@ func (v *Vault) CreateDrawing(author string, in DrawingInput, now time.Time) (re
 	if _, err := os.Lstat(abs); err == nil {
 		return "", "", fmt.Errorf("%q: %w", rel, ErrExists)
 	}
-	fm, err := yaml.Marshal(frontMatter{
+	fm, err := flowTags(frontMatter{
 		Author: author, Created: now.Truncate(time.Second), Updated: now.Truncate(time.Second), Source: in.Source,
 		Hindsight: in.Hindsight, Tags: append([]string{"excalidraw"}, in.Tags...), Excalidraw: "parsed",
 	})

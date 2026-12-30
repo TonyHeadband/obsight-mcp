@@ -97,15 +97,22 @@ func TestNoteToolsRefuseDrawings(t *testing.T) {
 	}
 }
 
-func TestMoveDrawingKeepsEnding(t *testing.T) {
+func TestMoveKeepsKind(t *testing.T) {
 	v := testVault(t)
 	rel, _, _ := v.CreateDrawing("hermes", DrawingInput{Path: "a.excalidraw.md", Env: env(t)}, testNow)
 	hash := note.Hash([]byte(readFile(t, v, rel)))
 	if err := v.Move("hermes", rel, "b.md", hash); !errors.Is(err, ErrDrawingName) {
-		t.Errorf("to a note: %v", err)
+		t.Errorf("a drawing to a note: %v", err)
 	}
 	if err := v.Move("hermes", rel, "b.excalidraw.md", hash); err != nil {
 		t.Errorf("to a drawing: %v", err)
+	}
+	write(t, v, "n.md", ownNote)
+	if err := v.Move("hermes", "n.md", "m.excalidraw.md", note.Hash([]byte(ownNote))); !errors.Is(err, ErrDrawingName) {
+		t.Errorf("a note to a drawing: %v", err)
+	}
+	if readFile(t, v, "n.md") != ownNote {
+		t.Error("a refused move changed the note")
 	}
 }
 
@@ -129,17 +136,13 @@ func TestCreateDrawingFrontMatterOrder(t *testing.T) {
 	if got := readFile(t, v, rel); !strings.HasPrefix(got, want) {
 		t.Errorf("front matter:\n%s\nwant the prefix:\n%s", got, want)
 	}
-}
-
-// A note's tags are written as a drawing's are: the one frontMatter serves both.
-func TestNoteTagsFlowStyle(t *testing.T) {
-	v := testVault(t)
-	rel, _, err := v.Create("hermes", CreateInput{Path: "n.md", Tags: []string{"a", "b"}}, testNow)
+	// A tag that needs quoting keeps it inside the flow list, as yaml.Marshal writes it.
+	rel, _, err = v.CreateDrawing("hermes", DrawingInput{Path: "q.excalidraw.md", Tags: []string{"2026", "yes"}, Env: env(t)}, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, v, rel); !strings.Contains(got, "\ntags: [a, b]\n") {
-		t.Errorf("a note's tags:\n%s", got)
+	if got := readFile(t, v, rel); !strings.Contains(got, "\ntags: [excalidraw, \"2026\", \"yes\"]\n") {
+		t.Errorf("quoted tags:\n%s", got)
 	}
 }
 

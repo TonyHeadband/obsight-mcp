@@ -73,6 +73,19 @@ func TestCreateOptionalFields(t *testing.T) {
 	}
 }
 
+// A note's tags are go-yaml's block list; only a drawing's are in flow style,
+// as the Excalidraw plugin writes them.
+func TestNoteTagsStayBlockStyle(t *testing.T) {
+	v := testVault(t)
+	rel, _, err := v.Create("hermes", CreateInput{Path: "n.md", Tags: []string{"a", "b"}}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, v, rel); !strings.Contains(got, "\ntags:\n    - a\n    - b\n") {
+		t.Errorf("a note's tags:\n%s", got)
+	}
+}
+
 func TestCreateSlug(t *testing.T) {
 	v := testVault(t)
 	rel, _, err := v.Create("a", CreateInput{Title: "  Café: Ünï  -- plan!! ", Folder: "Inbox"}, testNow)

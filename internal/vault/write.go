@@ -35,15 +35,14 @@ type CreateInput struct {
 	Hindsight                         note.Kind
 }
 
-// frontMatter fixes the key order of newly created notes and drawings. Tags
-// are written in flow style, as the Excalidraw plugin writes them.
+// frontMatter fixes the key order of newly created notes and drawings.
 type frontMatter struct {
 	Author     string    `yaml:"author"`
 	Created    time.Time `yaml:"created"`
 	Updated    time.Time `yaml:"updated"`
 	Source     string    `yaml:"source"`
 	Hindsight  note.Kind `yaml:"hindsight,omitempty"`
-	Tags       []string  `yaml:"tags,flow"`
+	Tags       []string  `yaml:"tags"`
 	Excalidraw string    `yaml:"excalidraw-plugin,omitempty"`
 }
 
@@ -200,8 +199,9 @@ func (v *Vault) Update(author, rel, expectedHash, body string, appendOnly bool, 
 }
 
 // Move renames a note or a drawing the caller wrote; front matter is left
-// alone. A drawing keeps its ending: under another, the plugin does not take
-// the file for a drawing, and the notes' tools would take it for a note.
+// alone. A file keeps its kind: under a plain .md name the plugin does not
+// take a drawing for one, and under .excalidraw.md the server takes a note
+// for a drawing with no drawing section.
 func (v *Vault) Move(author, from, to, expectedHash string) error {
 	src, _, _, err := v.owned(author, from, expectedHash)
 	if err != nil {
@@ -211,7 +211,7 @@ func (v *Vault) Move(author, from, to, expectedHash string) error {
 	if err != nil {
 		return err
 	}
-	if IsDrawing(from) && !IsDrawing(to) {
+	if IsDrawing(from) != IsDrawing(to) {
 		return ErrDrawingName
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
