@@ -5,14 +5,6 @@ import (
 	"strings"
 )
 
-// The font a new element is sized for when the agent sends no fontSize: the
-// plugin's default, Excalifont at 20 pixels. The vocabulary has no font of
-// its own.
-const (
-	defaultFontFamily = 5
-	defaultFontSize   = 20
-)
-
 // LineHeight is the height of one line of Excalidraw's font family, in
 // multiples of its font size: what Excalidraw gives Virgil (1), Helvetica
 // (2), Cascadia (3) and Excalifont (5). A family it does not know takes
@@ -155,11 +147,11 @@ func TextBox(e Element) (width, height float64) {
 	if e.Type != "text" && e.Text == "" {
 		return 200, 100
 	}
-	size := float64(defaultFontSize)
+	size := float64(DefaultFontSize)
 	if e.FontSize != nil {
 		size = *e.FontSize
 	}
-	w, h := TextSize(e.Text, size, defaultFontFamily)
+	w, h := TextSize(e.Text, size, DefaultFontFamily)
 	if e.Type != "text" {
 		area := textArea(e.Type)
 		w, h = w/area+20, h/area+20
