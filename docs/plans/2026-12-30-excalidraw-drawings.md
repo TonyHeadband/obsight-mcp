@@ -147,7 +147,7 @@ Expected: FAIL — package has no such functions.
 
 Port `compressToBase64` and `decompressFromBase64` from pieroxy/lz-string 1.5.0 (MIT): the
 context-tree dictionary, the 2-bit control values, 16-bit values for compression and 32-bit for
-decompression, the key string `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/$`,
+decompression, the key string `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=`,
 and the `=` padding to a multiple of four. Work on UTF-16 code units, as JavaScript strings do:
 `utf16.Encode([]rune(s))`. State the origin and licence in a comment on the file.
 
@@ -234,6 +234,7 @@ func TestValidate(t *testing.T) {
 		{"stored bound text", []Element{{ID: "t1", Type: "text", Text: "x"}}, "", `id "t1" is the text of another element; set text on that element instead`},
 		{"stored other type", []Element{{ID: "r1", Type: "ellipse"}}, "", `id "r1" is a stored rectangle; a stored element keeps its type`},
 		{"stored connector without ends", []Element{{ID: "a9", Type: "arrow"}}, "", ""},
+		{"both kinds of end", []Element{shape, {Type: "arrow", From: "a", FromPoint: &Point{1, 1}, ToPoint: &Point{3, 4}}}, "", "an end is an element or a point, not both"},
 	}
 	for _, c := range cases {
 		err := Validate(c.els, c.dir, map[string]string{"t1": "bound-text", "r1": "rectangle", "a9": "arrow"})
@@ -267,9 +268,11 @@ Expected: FAIL — undefined: `Point`, `Validate`, `HexColor`.
   `route`; `x`/`y` together; `width`/`height` at least 1 when both are given; then, for
   connectors that are not stored: both ends present; for every connector: each given end
   resolving to an element in the request or in `known`, and that element being a shape or text
-  (not a connector, not bound text, not a type outside the vocabulary). A stored connector sent
-  without an end keeps it. An element is named in a message by its id, or by its quoted type when
-  it has none. Messages exactly as the tests.
+  (not a connector, not bound text, not a type outside the vocabulary); an end that names both an
+  element and a point (`from` with `from_point`, `to` with `to_point`) refused as `an end is an
+  element or a point, not both`. A stored connector sent without an end keeps it. An element is
+  named in a message by its id, or by its quoted type when it has none. Messages exactly as the
+  tests.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -966,9 +969,10 @@ Expected: FAIL — undefined: `Build`.
    sharing a `group` share one random group id in `groupIds`.
 5. Stored elements matched by `id` are copied and take only the fields sent: colours, stroke,
    font size (with a re-wrap), text (re-wrapped to the stored box, or to the text when standalone),
-   ends (re-bound), arrowheads, route, group, size (re-wrap and recentre), position (shift the
-   bound text by the same delta and re-route the connectors bound to it). `version` +1, a new
-   `versionNonce`, `updated` `now`.
+   ends (an end is re-derived from the fields sent: `from` binds to that element, `from_point`
+   frees it at that point, neither keeps it), arrowheads, route, group, size (re-wrap and
+   recentre), position (shift the bound text by the same delta and re-route the connectors bound
+   to it). `version` +1, a new `versionNonce`, `updated` `now`.
 6. Without `Append`, a stored element of the vocabulary's types that was not sent is removed, with
    its bound text and label; a connector bound to it loses that binding (`null`). Elements of
    other types stay in both modes.
