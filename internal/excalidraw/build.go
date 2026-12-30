@@ -42,13 +42,15 @@ func Build(in []Element, opt Options, stored Envelope, now time.Time) (Envelope,
 	return env, nil
 }
 
-// KnownTypes maps every element's id of a stored scene to its Excalidraw
-// type, and the text of another element to boundText: what Validate needs to
-// tell a stored element from a new one.
+// KnownTypes maps the id of every live element of a stored scene to its
+// Excalidraw type, and the text of another element to boundText: what
+// Validate needs to tell a stored element from a new one. An element marked
+// deleted is not stored to an agent, which Simplify does not report: an end
+// naming it is refused, and an element sent with its id is a new one.
 func KnownTypes(env Envelope) map[string]string {
 	types := make(map[string]string, len(env.Elements))
 	for _, raw := range env.Elements {
-		if id := raw.str("id"); id != "" {
+		if id := raw.str("id"); id != "" && !raw.flag("isDeleted") {
 			if isBoundText(raw) {
 				types[id] = boundText
 			} else {
@@ -156,6 +158,28 @@ func (b *builder) add(raw Raw, container string) {
 	if container != "" {
 		b.texts[container] = append(b.texts[container], raw)
 	}
+}
+
+// supersede takes a deleted stored element out of the scene, with the text
+// bound to it, so that a new element sent under its id takes its place
+// instead of doubling it, and is versioned as new. Nothing is done for an
+// id no deleted element carries.
+func (b *builder) supersede(id string) {
+	if stale, ok := b.orig[id]; !ok || !stale.flag("isDeleted") {
+		return
+	}
+	kept := b.scene[:0]
+	for _, raw := range b.scene {
+		if raw.str("id") == id || (isBoundText(raw) && raw.str("containerId") == id) {
+			delete(b.orig, raw.str("id"))
+			delete(b.raw, raw.str("id"))
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	b.scene = kept
+	delete(b.raw, id)
+	delete(b.texts, id)
 }
 
 // size gives a new shape or text without a width or a height its box, from

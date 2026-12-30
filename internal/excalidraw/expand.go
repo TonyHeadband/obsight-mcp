@@ -5,13 +5,14 @@ import "math/rand/v2"
 // expand writes e, a new element in its final box, as the plugin's
 // structures: its raw element by role, and a text element bound to it when
 // it has text. given tells whether the width was the agent's. It returns the
-// element's id, the one it names or a random one. A connector's geometry
-// waits for routing.
+// element's id, the one it names or a random one; a deleted stored element
+// under that id makes way for it. A connector's geometry waits for routing.
 func (b *builder) expand(e Element, given bool) string {
 	id := e.ID
 	if id == "" {
 		id = randomID()
 	}
+	b.supersede(id)
 	switch {
 	case e.IsConnector():
 		b.add(b.newConnector(id, e), "")
@@ -144,21 +145,20 @@ func setGroup(raw Raw, id string) bool {
 	return true
 }
 
-// setArrowheads writes the arrowheads of arrows: end for an arrow, none for a
-// line, when it is left out.
+// setArrowheads writes a connector's arrowheads as arrows names them. Left
+// out, an arrow ends in a head and a line has none; none is a value of the
+// vocabulary, and leaves an arrow without a head too.
 func setArrowheads(raw Raw, arrows string) {
 	var start, end any
-	switch arrows {
-	case "both":
+	switch {
+	case arrows == "both":
 		start, end = "arrow", "arrow"
-	case "start":
+	case arrows == "start":
 		start = "arrow"
-	case "end":
+	case arrows == "end":
 		end = "arrow"
-	default:
-		if raw.str("type") == "arrow" {
-			end = "arrow"
-		}
+	case arrows == "" && raw.str("type") == "arrow":
+		end = "arrow"
 	}
 	raw["startArrowhead"], raw["endArrowhead"] = start, end
 }

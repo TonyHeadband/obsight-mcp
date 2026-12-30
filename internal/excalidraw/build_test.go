@@ -189,6 +189,7 @@ func TestBuildMergeKeepsProperties(t *testing.T) {
 	stored := mustBuild(t, []Element{{ID: "r1", Type: "rectangle", Text: "old", X: ptr(0.0), Y: ptr(0.0)}}, Options{})
 	r := byID(stored, "r1")
 	r["angle"], r["opacity"], r["fontFamily"], r["version"], r["strokeColor"] = 0.5, 60.0, float64(2), float64(7), "#1971c2"
+	r["strokeWidth"], r["fillStyle"], r["link"], r["groupIds"] = 4.0, "hachure", "https://example.com", []any{"g1"}
 	boxW, boxH := num(r, "width"), num(r, "height")
 	later := buildNow.Add(time.Second)
 	env, err := Build([]Element{{ID: "r1", Type: "rectangle", Text: "new"}}, Options{}, stored, later)
@@ -196,7 +197,8 @@ func TestBuildMergeKeepsProperties(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = byID(env, "r1")
-	if num(r, "angle") != 0.5 || num(r, "opacity") != 60 || num(r, "fontFamily") != 2 || r["strokeColor"] != "#1971c2" {
+	if num(r, "angle") != 0.5 || num(r, "opacity") != 60 || num(r, "fontFamily") != 2 || r["strokeColor"] != "#1971c2" ||
+		num(r, "strokeWidth") != 4 || r["fillStyle"] != "hachure" || r["link"] != "https://example.com" || !reflect.DeepEqual(r["groupIds"], []any{"g1"}) {
 		t.Errorf("a property outside the vocabulary changed: %v", r)
 	}
 	if num(r, "width") != boxW || num(r, "height") != boxH {
@@ -320,8 +322,9 @@ func TestBuildMovesBoundTextAndArrows(t *testing.T) {
 	if num(r1, "x") != 500 || num(r1, "y") != 500 {
 		t.Errorf("shape not moved: %v", r1)
 	}
-	if text := textOf(env, "r1"); num(text, "x") < 500 || num(text, "y") < 500 {
-		t.Errorf("bound text left behind: %v", text)
+	// The text moved with the shape and stays centred in it, where it was.
+	if text := textOf(env, "r1"); num(text, "x") != 500+num(r1, "width")/2-num(text, "width")/2 || num(text, "y") != 500+num(r1, "height")/2-num(text, "height")/2 {
+		t.Errorf("bound text not centred in the moved box: %v in %v", text, r1)
 	}
 	// r1 now sits below r2, so the arrow leaves r1's top edge: (500 + w/2, 500).
 	if a := boundArrow(env); num(a, "x") != 500+num(r1, "width")/2 || num(a, "y") != 500 {
@@ -385,6 +388,117 @@ func TestBuildReadsBack(t *testing.T) {
 	}
 	if note := byType["text"][0]; note.Text != "A note" || note.Color != "black" || note.FontSize == nil || *note.FontSize != 20 {
 		t.Errorf("standalone text reads back as %+v", note)
+	}
+}
+
+func TestBuildArrowheadsNone(t *testing.T) {
+	// arrows none is a value of the vocabulary, not the default: an arrow sent with it has no head, and reads back so.
+	env := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{Type: "arrow", From: "r1", ToPoint: &Point{400, 50}, Arrows: "none"},
+	}, Options{})
+	if a := boundArrow(env); a["startArrowhead"] != nil || a["endArrowhead"] != nil {
+		t.Errorf("arrows none: %v", a)
+	}
+	for _, e := range Simplify(env) {
+		if e.Type == "arrow" && e.Arrows != "none" {
+			t.Errorf("reads back as arrows %q", e.Arrows)
+		}
+	}
+	// Arrowheads sent on a stored arrow replace its own: both go on none, and come back as start alone.
+	stored := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{Type: "arrow", From: "r1", ToPoint: &Point{400, 50}, Arrows: "both"},
+	}, Options{})
+	id := boundArrow(stored)["id"].(string)
+	if a := boundArrow(stored); a["startArrowhead"] != "arrow" || a["endArrowhead"] != "arrow" {
+		t.Fatalf("fixture: %v", a)
+	}
+	env, err := Build([]Element{{ID: id, Type: "arrow", Arrows: "none"}}, Options{Append: true}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := boundArrow(env); a["startArrowhead"] != nil || a["endArrowhead"] != nil {
+		t.Errorf("arrows none on a stored arrow: %v", a)
+	}
+	env, err = Build([]Element{{ID: id, Type: "arrow", Arrows: "start"}}, Options{Append: true}, env, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := boundArrow(env); a["startArrowhead"] != "arrow" || a["endArrowhead"] != nil {
+		t.Errorf("arrows start on a stored arrow: %v", a)
+	}
+}
+
+func TestBuildDeletedElementsAreNotStored(t *testing.T) {
+	stored := mustBuild(t, []Element{
+		{ID: "r1", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "r2", Type: "rectangle", X: ptr(400.0), Y: ptr(0.0)},
+	}, Options{})
+	byID(stored, "r2")["isDeleted"] = true // a person deleted it in the plugin, which keeps the element
+	// Nothing the agent can point at: an end naming it is refused, as naming anything absent.
+	if _, ok := KnownTypes(stored)["r2"]; ok {
+		t.Error("a deleted element counts as stored")
+	}
+	if _, err := Build([]Element{{Type: "arrow", From: "r1", To: "r2"}}, Options{Append: true}, stored, buildNow); err == nil || !strings.Contains(err.Error(), `no element "r2"`) {
+		t.Errorf("an end naming a deleted element: %v", err)
+	}
+	// An element sent with that id is new, and the deleted one makes way for it.
+	env, err := Build([]Element{{ID: "r2", Type: "rectangle", Text: "again"}}, Options{Append: true}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var withID []Raw
+	for _, raw := range env.Elements {
+		if raw["id"] == "r2" {
+			withID = append(withID, raw)
+		}
+	}
+	if len(withID) != 1 || withID[0]["isDeleted"] != false || num(withID[0], "version") != 1 || textOf(env, "r2")["text"] != "again" {
+		t.Errorf("one new element under the id, with its text: %v", withID)
+	}
+}
+
+func TestBuildMergeColourFollowsText(t *testing.T) {
+	stored := mustBuild(t, []Element{
+		{ID: "shared", Type: "rectangle", Text: "mine", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "own", Type: "rectangle", Text: "theirs", X: ptr(400.0), Y: ptr(0.0)},
+		{ID: "a1", Type: "arrow", From: "shared", To: "own", Text: "go"},
+		{ID: "a2", Type: "arrow", From: "own", To: "shared", Text: "back"},
+	}, Options{})
+	// A person set the second shape's text and the second label's colour of their own, in the plugin.
+	textOf(stored, "own")["strokeColor"] = "#ffffff"
+	textOf(stored, "a2")["strokeColor"] = Palette["blue"]
+	env, err := Build([]Element{
+		{ID: "shared", Type: "rectangle", Color: "red"},
+		{ID: "own", Type: "rectangle", Color: "red"},
+		{ID: "a1", Type: "arrow", Color: "red"},
+		{ID: "a2", Type: "arrow", Color: "red"},
+	}, Options{Append: true}, stored, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Text that shares its container's colour takes the new one with it: a shape's text, and an arrow's label.
+	if byID(env, "shared")["strokeColor"] != Palette["red"] || textOf(env, "shared")["strokeColor"] != Palette["red"] {
+		t.Errorf("the shape's text should follow its colour: %v %v", byID(env, "shared")["strokeColor"], textOf(env, "shared")["strokeColor"])
+	}
+	if byID(env, "a1")["strokeColor"] != Palette["red"] || textOf(env, "a1")["strokeColor"] != Palette["red"] {
+		t.Errorf("the label should follow its arrow's colour: %v %v", byID(env, "a1")["strokeColor"], textOf(env, "a1")["strokeColor"])
+	}
+	// Text the person coloured their own keeps it.
+	if byID(env, "own")["strokeColor"] != Palette["red"] || textOf(env, "own")["strokeColor"] != "#ffffff" {
+		t.Errorf("a text of its own colour should keep it: %v %v", byID(env, "own")["strokeColor"], textOf(env, "own")["strokeColor"])
+	}
+	if byID(env, "a2")["strokeColor"] != Palette["red"] || textOf(env, "a2")["strokeColor"] != Palette["blue"] {
+		t.Errorf("a label of its own colour should keep it: %v %v", byID(env, "a2")["strokeColor"], textOf(env, "a2")["strokeColor"])
+	}
+	// What followed once follows again.
+	env, err = Build([]Element{{ID: "shared", Type: "rectangle", Color: "green"}}, Options{Append: true}, env, buildNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if textOf(env, "shared")["strokeColor"] != Palette["green"] {
+		t.Errorf("the text should follow the second change too: %v", textOf(env, "shared"))
 	}
 }
 

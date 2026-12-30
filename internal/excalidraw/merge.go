@@ -13,7 +13,16 @@ func (b *builder) merge(sent, full Element) {
 	oh, _ := raw.number("height")
 
 	if sent.Color != "" {
+		stroke := raw.str("strokeColor")
 		raw["strokeColor"], _ = HexColor(sent.Color)
+		// A bound text that shared the container's colour, as one built with
+		// it does, takes the new colour with it; one the person coloured
+		// their own keeps it.
+		for _, text := range b.texts[id] {
+			if text.str("strokeColor") == stroke {
+				text["strokeColor"] = raw["strokeColor"]
+			}
+		}
 	}
 	if sent.Fill != "" {
 		raw["backgroundColor"] = fillHex(sent.Fill)
