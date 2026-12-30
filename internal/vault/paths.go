@@ -11,7 +11,7 @@ import (
 var (
 	ErrOutside     = errors.New("path is outside the vault; use a path relative to the vault root")
 	ErrIgnored     = errors.New("path is in an ignored location (sync, trash or Obsidian settings); choose a different path")
-	ErrNotMarkdown = errors.New("only Markdown notes are supported; use a path ending in .md")
+	ErrNotMarkdown = errors.New("only Markdown notes and .excalidraw.md drawings are supported; use a path ending in .md or .excalidraw.md")
 )
 
 // DefaultIgnore lists the built-in patterns. A trailing "/" matches a

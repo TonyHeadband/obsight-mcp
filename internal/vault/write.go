@@ -35,14 +35,16 @@ type CreateInput struct {
 	Hindsight                         note.Kind
 }
 
-// frontMatter fixes the key order of newly created notes.
+// frontMatter fixes the key order of newly created notes and drawings. Tags
+// are written in flow style, as the Excalidraw plugin writes them.
 type frontMatter struct {
-	Author    string    `yaml:"author"`
-	Created   time.Time `yaml:"created"`
-	Updated   time.Time `yaml:"updated"`
-	Source    string    `yaml:"source"`
-	Hindsight note.Kind `yaml:"hindsight,omitempty"`
-	Tags      []string  `yaml:"tags"`
+	Author     string    `yaml:"author"`
+	Created    time.Time `yaml:"created"`
+	Updated    time.Time `yaml:"updated"`
+	Source     string    `yaml:"source"`
+	Hindsight  note.Kind `yaml:"hindsight,omitempty"`
+	Tags       []string  `yaml:"tags,flow"`
+	Excalidraw string    `yaml:"excalidraw-plugin,omitempty"`
 }
 
 const maxSlug = 80
@@ -71,21 +73,34 @@ func slug(title string, now time.Time) string {
 	return "note-" + now.Format("20060102-150405")
 }
 
-// Create writes a new note authored by author and never overwrites an existing file.
-func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash string, err error) {
-	rel = in.Path
+// target is where a new file goes: at exact, or else under folder (ErrNoTarget
+// without either) in a slug of title with ext as its ending; resolved, and
+// normalised as the path the caller gets back.
+func (v *Vault) target(exact, folder, title, ext string, now time.Time) (rel, abs string, err error) {
+	rel = exact
 	if rel == "" {
-		folder := strings.TrimSpace(in.Folder)
+		folder = strings.TrimSpace(folder)
 		if folder == "" {
 			return "", "", ErrNoTarget
 		}
-		rel = path.Join(folder, slug(in.Title, now)+".md")
+		rel = path.Join(folder, slug(title, now)+ext)
 	}
-	abs, err := v.Resolve(rel)
-	if err != nil {
+	if abs, err = v.Resolve(rel); err != nil {
 		return "", "", err
 	}
 	if rel, err = clean(rel); err != nil {
+		return "", "", err
+	}
+	return rel, abs, nil
+}
+
+// Create writes a new note authored by author and never overwrites an existing file.
+func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash string, err error) {
+	if IsDrawing(in.Path) {
+		return "", "", ErrDrawingPath
+	}
+	rel, abs, err := v.target(in.Path, in.Folder, in.Title, ".md", now)
+	if err != nil {
 		return "", "", err
 	}
 	if _, err := os.Lstat(abs); err == nil {
@@ -158,6 +173,9 @@ func (v *Vault) owned(author, rel, expectedHash string) (abs string, raw []byte,
 // the existing bytes and nothing before it, front matter included, is touched.
 // Otherwise the body is replaced and only `updated` changes in the front matter.
 func (v *Vault) Update(author, rel, expectedHash, body string, appendOnly bool, now time.Time) (string, error) {
+	if IsDrawing(rel) {
+		return "", ErrDrawingPath
+	}
 	abs, raw, mode, err := v.owned(author, rel, expectedHash)
 	if err != nil {
 		return "", err
@@ -181,7 +199,9 @@ func (v *Vault) Update(author, rel, expectedHash, body string, appendOnly bool, 
 	return note.Hash(data), nil
 }
 
-// Move renames a note the caller wrote; front matter is left alone.
+// Move renames a note or a drawing the caller wrote; front matter is left
+// alone. A drawing keeps its ending: under another, the plugin does not take
+// the file for a drawing, and the notes' tools would take it for a note.
 func (v *Vault) Move(author, from, to, expectedHash string) error {
 	src, _, _, err := v.owned(author, from, expectedHash)
 	if err != nil {
@@ -190,6 +210,9 @@ func (v *Vault) Move(author, from, to, expectedHash string) error {
 	dst, err := v.Resolve(to)
 	if err != nil {
 		return err
+	}
+	if IsDrawing(from) && !IsDrawing(to) {
+		return ErrDrawingName
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err

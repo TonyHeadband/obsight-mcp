@@ -31,8 +31,11 @@ type Vault struct {
 	beforeMove func(abs string)
 }
 
+// Entry is a note or a drawing in a listing. Kind says which; a drawing's
+// Title is its file name without .excalidraw.md, as it has no title heading.
 type Entry struct {
 	Path, Title, Author string
+	Kind                string
 	Updated             time.Time
 }
 
@@ -110,7 +113,8 @@ func (v *Vault) walkFrom(folder string, fn func(rel string) error) error {
 	})
 }
 
-// List returns the notes under folder (recursively; "" is the whole vault).
+// List returns the notes and drawings under folder (recursively; "" is the
+// whole vault).
 func (v *Vault) List(folder string) ([]Entry, error) {
 	c := ""
 	if folder != "" {
@@ -147,7 +151,7 @@ func (v *Vault) List(folder string) ([]Entry, error) {
 			return nil
 		}
 		n := note.Parse(raw)
-		out = append(out, Entry{Path: rel, Title: title(rel, n.Body), Author: n.Author(), Updated: fi.ModTime()})
+		out = append(out, Entry{Path: rel, Title: title(rel, n.Body), Author: n.Author(), Kind: kind(rel), Updated: fi.ModTime()})
 		return nil
 	})
 	if err != nil {
@@ -164,6 +168,9 @@ func skipUnreadable(rel string, err error) {
 }
 
 func title(rel string, body []byte) string {
+	if IsDrawing(rel) {
+		return strings.TrimSuffix(path.Base(rel), ".excalidraw.md")
+	}
 	for _, line := range bytes.Split(body, []byte("\n")) {
 		line = bytes.TrimRight(line, "\r")
 		if bytes.HasPrefix(line, []byte("# ")) {
@@ -173,4 +180,12 @@ func title(rel string, body []byte) string {
 		}
 	}
 	return strings.TrimSuffix(path.Base(rel), ".md")
+}
+
+// kind is an entry's Kind: drawing for a drawing's path, else note.
+func kind(rel string) string {
+	if IsDrawing(rel) {
+		return "drawing"
+	}
+	return "note"
 }
