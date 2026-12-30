@@ -400,6 +400,13 @@ func TestBuildReadsBack(t *testing.T) {
 	if second.From != "check" || second.To != "work" || second.Arrows != "both" || second.Route != "elbow" || second.Text != "" {
 		t.Errorf("elbow arrow reads back as %+v", second)
 	}
+	// The sample's elbow bends: a right angle of four points with a run of its own on each axis, between shapes on different rows.
+	if a := byID(env, second.ID); num(a, "width") < 60 || num(a, "height") < 60 {
+		t.Errorf("the sample's elbow is not a real right angle: %v", a)
+	}
+	if pts, _ := byID(env, second.ID)["points"].([]any); len(pts) != 4 {
+		t.Errorf("the sample's elbow should have four points: %v", pts)
+	}
 	if note := byType["text"][0]; note.Text != "A note" || note.Color != "black" || note.FontSize == nil || *note.FontSize != 20 {
 		t.Errorf("standalone text reads back as %+v", note)
 	}

@@ -8,12 +8,14 @@ import (
 
 var buildNow = time.UnixMilli(1_800_000_000_000)
 
-// sample has one element of each kind, none positioned.
+// sample has one element of each kind. Only work is positioned, below and
+// right of check, so that the elbow between them bends: between two shapes
+// on one row an elbow is a straight line, by Excalidraw's design.
 func sample() []Element {
 	return []Element{
 		{ID: "start", Type: "ellipse", Text: "Start", Fill: "green"},
 		{ID: "check", Type: "diamond", Text: "Valid?", Group: "flow"},
-		{ID: "work", Type: "rectangle", Text: "Do the work", Group: "flow"},
+		{ID: "work", Type: "rectangle", Text: "Do the work", Group: "flow", X: ptr(480.0), Y: ptr(200.0)},
 		{Type: "arrow", From: "start", To: "check", Text: "go"},
 		{Type: "arrow", From: "check", To: "work", Route: "elbow", Arrows: "both"},
 		{Type: "text", Text: "A note"},
