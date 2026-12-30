@@ -1,9 +1,11 @@
 package excalidraw
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -28,11 +30,15 @@ type Options struct {
 // sent is removed with its text, and a connector bound to it loses that
 // binding; elements of other types stay in both modes. The result keeps the
 // stored order, then the new elements each followed by its text, in a new
-// envelope with the stored files. A refusal from Validate is returned before
-// anything is built. now is the created and updated of what is written.
+// envelope with the stored files. A refusal from Validate, or of a text that
+// its width would cut mid-word, is returned before anything is built. now is
+// the created and updated of what is written.
 func Build(in []Element, opt Options, stored Envelope, now time.Time) (Envelope, error) {
 	b := newBuilder(opt, stored, now)
 	if err := Validate(in, opt.Direction, b.known); err != nil {
+		return Envelope{}, err
+	}
+	if err := b.checkWords(in); err != nil {
 		return Envelope{}, err
 	}
 	b.run(in)
@@ -152,6 +158,58 @@ func (b *builder) run(in []Element) {
 func (b *builder) isStored(id string) bool {
 	_, ok := b.known[id]
 	return id != "" && ok
+}
+
+// checkWords refuses a text that the width it is wrapped to would cut
+// mid-word. That width is the one the agent gives a new element, or, for a
+// stored element whose text, width or font size is sent, the box it will
+// have: Excalidraw wraps to the same width when it loads the file and breaks
+// a word rather than clipping it, which its layout checker counts an error,
+// so the agent is told to widen the shape or shorten the text instead. A new
+// element without a width is sized to its text and has nothing to break. A
+// connector's label is not checked: its wrap is never narrower than eleven
+// times the font size.
+func (b *builder) checkWords(in []Element) error {
+	for _, e := range in {
+		if e.IsConnector() {
+			continue
+		}
+		text, width, size := e.Text, e.Width, fontSize(e)
+		if s, stored := b.simple[e.ID]; stored {
+			if e.Text == "" && e.Width == nil && e.FontSize == nil {
+				continue
+			}
+			if e.Text == "" {
+				text = s.Text
+			}
+			width = orElse(e.Width, s.Width)
+			if e.FontSize == nil {
+				size = fontSize(Element{FontSize: s.FontSize})
+			}
+		} else if e.Width == nil {
+			continue
+		}
+		if width == nil || text == "" {
+			continue
+		}
+		maxWidth := wrapWidth(Element{Type: e.Type, Width: width, FontSize: ptr(size)})
+		for _, para := range strings.Split(text, "\n") {
+			for _, word := range strings.Split(para, " ") {
+				if word != "" && TextWidth(word, size) > maxWidth {
+					return &ValidationError{Msg: fmt.Sprintf("text %q does not fit width %.0f without breaking a word; widen the shape or shorten the text", text, *width)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// orElse is a's pointer when it has one, else b's: a field sent, or the stored one.
+func orElse(a, b *float64) *float64 {
+	if a != nil {
+		return a
+	}
+	return b
 }
 
 // add puts raw in the scene; a bound text is filed under its container.

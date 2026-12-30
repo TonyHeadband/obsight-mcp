@@ -229,8 +229,8 @@ func TestTextElementsKeepNewlines(t *testing.T) {
 }
 
 func TestTextElementsCarryUnwrappedText(t *testing.T) {
-	// A long text wraps inside its box; the section carries it unwrapped, since the plugin re-wraps what it reads there.
-	env := mustBuild(t, []Element{{Type: "rectangle", Text: "a long text that wraps inside a narrow box", X: ptr(0.0), Y: ptr(0.0), Width: ptr(60.0)}}, Options{})
+	// A long text wraps inside its box; the section carries it unwrapped, since the plugin re-wraps what it reads there. The box is wide enough for its words: Build refuses one that would break a word.
+	env := mustBuild(t, []Element{{Type: "rectangle", Text: "a long text that wraps inside a narrow box", X: ptr(0.0), Y: ptr(0.0), Width: ptr(120.0)}}, Options{})
 	text := textOf(env, firstOf(env, "rectangle")["id"].(string))
 	if wrapped := text["text"].(string); !strings.Contains(wrapped, "\n") {
 		t.Fatalf("the fixture does not wrap: %q", wrapped)

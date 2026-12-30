@@ -577,6 +577,43 @@ func TestBuildRawTextFollowsText(t *testing.T) {
 	}
 }
 
+func TestBuildRefusesWordBreak(t *testing.T) {
+	// Excalidraw cuts a word rather than clipping it when a box is too narrow, and the official checker counts that an error: the agent is told to widen or shorten instead, before anything is written.
+	refusal := `text "Incomprehensible" does not fit width 60 without breaking a word; widen the shape or shorten the text`
+	for _, e := range []Element{
+		{Type: "rectangle", Text: "Incomprehensible", Width: ptr(60.0)},
+		{Type: "text", Text: "Incomprehensible", Width: ptr(60.0)},
+	} {
+		if _, err := Build([]Element{e}, Options{}, NewEnvelope(nil), buildNow); err == nil || err.Error() != refusal {
+			t.Errorf("a new %s too narrow for its text: %v", e.Type, err)
+		} else if _, ok := err.(*ValidationError); !ok {
+			t.Errorf("the refusal is a %T, want *ValidationError", err)
+		}
+	}
+	// Without a width the box is sized to its text, and nothing is broken.
+	if _, err := Build([]Element{{Type: "rectangle", Text: "Incomprehensible"}}, Options{}, NewEnvelope(nil), buildNow); err != nil {
+		t.Errorf("no width given: %v", err)
+	}
+	// A merge: the stored box is 120 wide and holds 110 of text, so a word wider than that is refused, and shorter words are not.
+	stored := mustBuild(t, []Element{{ID: "r1", Type: "rectangle", Text: "Box"}}, Options{})
+	if num(byID(stored, "r1"), "width") != 120 {
+		t.Fatalf("fixture: %v", byID(stored, "r1"))
+	}
+	if _, err := Build([]Element{{ID: "r1", Type: "rectangle", Text: "Extraordinarily"}}, Options{}, stored, buildNow); err == nil || err.Error() != `text "Extraordinarily" does not fit width 120 without breaking a word; widen the shape or shorten the text` {
+		t.Errorf("a text too wide for the stored box: %v", err)
+	}
+	if _, err := Build([]Element{{ID: "r1", Type: "rectangle", Text: "Bigger box"}}, Options{}, stored, buildNow); err != nil {
+		t.Errorf("words that fit the stored box: %v", err)
+	}
+	// A width sent makes room; a width sent alone is checked against the stored text.
+	if _, err := Build([]Element{{ID: "r1", Type: "rectangle", Text: "Extraordinarily", Width: ptr(200.0)}}, Options{}, stored, buildNow); err != nil {
+		t.Errorf("a width sent that fits: %v", err)
+	}
+	if _, err := Build([]Element{{ID: "r1", Type: "rectangle", Width: ptr(40.0)}}, Options{}, stored, buildNow); err == nil || !strings.Contains(err.Error(), `text "Box" does not fit width 40 without breaking a word`) {
+		t.Errorf("a width alone, too narrow for the stored text: %v", err)
+	}
+}
+
 func TestBuildRefusals(t *testing.T) {
 	stored := mustBuild(t, []Element{{ID: "r1", Type: "rectangle"}}, Options{})
 	if _, err := Build([]Element{{Type: "image"}}, Options{}, stored, buildNow); err == nil || !strings.Contains(err.Error(), `unknown type "image"`) {
