@@ -2,6 +2,7 @@ package excalidraw
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,21 +48,37 @@ func mustScene(t *testing.T, env Envelope) string {
 func TestNewFileLayout(t *testing.T) {
 	env := oneBox(t)
 	want := "---\n" + fm + "---\n# Excalidraw Data\n\n## Text Elements\nBox ^" + textID(env) + "\n\n%%\n" + block(env) + "\n"
-	if got := string(New([]byte(fm), env)); got != want {
-		t.Fatalf("file:\n%q\nwant:\n%q", got, want)
+	got, err := New([]byte(fm), env)
+	if err != nil || string(got) != want {
+		t.Fatalf("file: %v\n%q\nwant:\n%q", err, got, want)
+	}
+}
+
+func TestNewRefusesUnencodableScene(t *testing.T) {
+	env := oneBox(t)
+	env.Elements = append(env.Elements, Raw{"id": "nan", "type": "rectangle", "x": math.NaN()})
+	out, err := New([]byte(fm), env)
+	if err == nil || out != nil {
+		t.Errorf("a scene that does not encode: %q, %v", out, err)
 	}
 }
 
 func TestNewNoTextElements(t *testing.T) {
 	env := mustBuild(t, []Element{{Type: "line", FromPoint: &Point{X: 0, Y: 0}, ToPoint: &Point{X: 10, Y: 10}}}, Options{})
-	out := string(New([]byte(fm), env))
-	if !strings.Contains(out, "## Text Elements\n%%\n## Drawing\n") {
+	out, err := New([]byte(fm), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "## Text Elements\n%%\n## Drawing\n") {
 		t.Errorf("an empty text section or a missing %%%%:\n%s", out)
 	}
 }
 
 func TestParseRoundTrip(t *testing.T) {
-	raw := New([]byte(fm), oneBox(t))
+	raw, err := New([]byte(fm), oneBox(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	f, err := Parse(raw)
 	if err != nil || f.Note().Author() != "hermes" || len(f.Envelope().Elements) != 2 {
 		t.Fatalf("parse: %v, author %q", err, f.Note().Author())
@@ -193,7 +210,11 @@ func TestTextElementsKeepNewlines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := string(New([]byte(fm), env))
+	data, err := New([]byte(fm), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
 	// The plugin reads the section by ^id, so a label's newline is written as it is: a literal \n would show in the drawing.
 	if !strings.Contains(out, "\nyes\nno ^") {
 		t.Errorf("the label's newline is not kept in the text elements:\n%s", out)
@@ -214,11 +235,14 @@ func TestTextElementsCarryUnwrappedText(t *testing.T) {
 	if wrapped := text["text"].(string); !strings.Contains(wrapped, "\n") {
 		t.Fatalf("the fixture does not wrap: %q", wrapped)
 	}
-	out := string(New([]byte(fm), env))
-	if want := text["originalText"].(string) + " ^" + text["id"].(string) + "\n"; !strings.Contains(out, "\n"+want) {
+	out, err := New([]byte(fm), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := text["originalText"].(string) + " ^" + text["id"].(string) + "\n"; !strings.Contains(string(out), "\n"+want) {
 		t.Errorf("the text elements do not carry the unwrapped text %q:\n%s", want, out)
 	}
-	if strings.Contains(out, "\n"+text["text"].(string)+" ^") {
+	if strings.Contains(string(out), "\n"+text["text"].(string)+" ^") {
 		t.Errorf("the text elements carry the wrapped text:\n%s", out)
 	}
 }
@@ -277,7 +301,11 @@ func TestWriteSample(t *testing.T) {
 		t.Skip("set OBSIGHT_SAMPLE_DIR to write a drawing to open in Obsidian")
 	}
 	env := mustBuild(t, sample(), Options{Direction: DirRight})
-	if err := os.WriteFile(filepath.Join(dir, "obsight-sample.excalidraw.md"), New([]byte(fm), env), 0o644); err != nil {
+	data, err := New([]byte(fm), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "obsight-sample.excalidraw.md"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -108,13 +108,17 @@ func (f File) Render() []byte { return f.note.Render() }
 
 // New is a new drawing file: frontMatter, the marshalled YAML without its
 // fences, then the plugin's sections for env, written as the plugin saves a
-// drawing by default. An envelope whose scene does not encode gives a file
-// Parse refuses as ErrBrokenDrawing.
-func New(frontMatter []byte, env Envelope) []byte {
-	comp, _ := env.Compressed()
+// drawing by default. An envelope whose scene does not encode is refused
+// before anything is built, as Set refuses it, so that no file is written
+// that Parse would read back as ErrBrokenDrawing.
+func New(frontMatter []byte, env Envelope) ([]byte, error) {
+	comp, err := env.Compressed()
+	if err != nil {
+		return nil, fmt.Errorf("compress scene: %w", err)
+	}
 	out := append([]byte("---\n"), frontMatter...)
 	out = append(out, "---\n"...)
-	return append(out, sections(nil, nil, env, comp)...)
+	return append(out, sections(nil, nil, env, comp)...), nil
 }
 
 // sections is the plugin's part of the body, from `# Excalidraw Data` on,
