@@ -619,6 +619,21 @@ func TestBuildRefusesWordBreak(t *testing.T) {
 	if _, err := Build([]Element{{ID: "r1", Type: "rectangle", Width: ptr(40.0)}}, Options{}, stored, buildNow); err == nil || !strings.Contains(err.Error(), `text "Box" does not fit width 40 without breaking a word`) {
 		t.Errorf("a width alone, too narrow for the stored text: %v", err)
 	}
+	// A free text follows its text when no width is sent: its box grows, no word is broken, and there is no width to check against. A width sent is checked.
+	notes := mustBuild(t, []Element{{Type: "text", Text: "Notes", X: ptr(0.0), Y: ptr(0.0)}}, Options{})
+	id := Simplify(notes)[0].ID // the id the build gave the text, which is what reads back
+	if num(byID(notes, id), "width") != 60 {
+		t.Fatalf("fixture: %v", byID(notes, id))
+	}
+	if _, err := Build([]Element{{ID: id, Type: "text", Text: "Bibliography"}}, Options{}, notes, buildNow); err != nil {
+		t.Errorf("a free text updated with text only: %v", err)
+	}
+	if _, err := Build([]Element{{ID: id, Type: "text", Text: "Bibliography", Width: ptr(200.0)}}, Options{}, notes, buildNow); err != nil {
+		t.Errorf("a free text updated with a width that fits: %v", err)
+	}
+	if _, err := Build([]Element{{ID: id, Type: "text", Text: "Bibliography", Width: ptr(60.0)}}, Options{}, notes, buildNow); err == nil || !strings.Contains(err.Error(), `text "Bibliography" does not fit width 60 without breaking a word`) {
+		t.Errorf("a free text updated with a width too narrow: %v", err)
+	}
 }
 
 func TestBuildRefusals(t *testing.T) {

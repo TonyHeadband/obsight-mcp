@@ -31,8 +31,10 @@ type Options struct {
 // binding; elements of other types stay in both modes. The result keeps the
 // stored order, then the new elements each followed by its text, in a new
 // envelope with the stored files. A refusal from Validate, or of a text that
-// its width would cut mid-word, is returned before anything is built. now is
-// the created and updated of what is written.
+// its width would cut mid-word, is returned before anything is built; a
+// connector's label is not checked, its wrap width being floored at 0.7 of
+// the arrow's length and at 11 times the font size, and the arrow growing
+// with it. now is the created and updated of what is written.
 func Build(in []Element, opt Options, stored Envelope, now time.Time) (Envelope, error) {
 	b := newBuilder(opt, stored, now)
 	if err := Validate(in, opt.Direction, b.known); err != nil {
@@ -165,10 +167,12 @@ func (b *builder) isStored(id string) bool {
 // stored element whose text, width or font size is sent, the box it will
 // have: Excalidraw wraps to the same width when it loads the file and breaks
 // a word rather than clipping it, which its layout checker counts an error,
-// so the agent is told to widen the shape or shorten the text instead. A new
-// element without a width is sized to its text and has nothing to break. A
-// connector's label is not checked: its wrap is never narrower than eleven
-// times the font size.
+// so the agent is told to widen the shape or shorten the text instead.
+// Nothing is checked when there is no width to wrap to: a new element
+// without a width is sized to its text, and a stored text that stands alone
+// follows its text unless a width is sent, its box growing with it. A
+// connector's label is not checked either, for the reason Build's comment
+// gives.
 func (b *builder) checkWords(in []Element) error {
 	for _, e := range in {
 		if e.IsConnector() {
@@ -177,6 +181,9 @@ func (b *builder) checkWords(in []Element) error {
 		text, width, size := e.Text, e.Width, fontSize(e)
 		if s, stored := b.simple[e.ID]; stored {
 			if e.Text == "" && e.Width == nil && e.FontSize == nil {
+				continue
+			}
+			if e.Type == "text" && e.Width == nil {
 				continue
 			}
 			if e.Text == "" {

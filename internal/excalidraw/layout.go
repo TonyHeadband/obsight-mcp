@@ -242,8 +242,9 @@ func (l *layout) place(down bool) {
 	var prev []*layoutNode
 	for r, ns := range byRank {
 		// A rank with a positioned element starts at the smallest of their
-		// positions along the way; else 80 past the previous rank's farthest
-		// edge, and at 0 with no rank before it.
+		// positions along the way; else the gap, 80 or 120 behind a labelled
+		// arrow, past the previous rank's farthest edge, and at 0 with no rank
+		// before it.
 		start, positioned := 0.0, false
 		for _, n := range ns {
 			if p, _ := n.along(down); !n.laid && (!positioned || p < start) {
