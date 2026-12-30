@@ -67,6 +67,8 @@ func TestValidate(t *testing.T) {
 		{"stroke", []Element{{Type: "text", Text: "x", Stroke: "wavy"}}, "", `unknown stroke "wavy"; use solid, dashed or dotted`},
 		{"arrows", []Element{{Type: "arrow", FromPoint: &Point{0, 0}, ToPoint: &Point{1, 1}, Arrows: "both!"}}, "", `unknown arrows "both!"; use end, start, both or none`},
 		{"route", []Element{{Type: "line", FromPoint: &Point{0, 0}, ToPoint: &Point{1, 1}, Route: "wavy"}}, "", `unknown route "wavy"; use straight, elbow or curved`},
+		{"elbow line", []Element{{Type: "line", FromPoint: &Point{0, 0}, ToPoint: &Point{1, 1}, Route: "elbow"}}, "", "only an arrow can be elbow"},
+		{"ok elbow arrow", []Element{{ID: "a", Type: "rectangle"}, {ID: "b", Type: "ellipse"}, {Type: "arrow", From: "a", To: "b", Route: "elbow"}}, "", ""},
 		{"direction", []Element{shape}, "sideways", `unknown direction "sideways"; use right or down`},
 		{"half position", []Element{{Type: "text", Text: "x", X: ptr(1)}}, "", "x and y go together"},
 		{"small size", []Element{{Type: "ellipse", Width: ptr(0.5), Height: ptr(10)}}, "", "width and height must be at least 1"},

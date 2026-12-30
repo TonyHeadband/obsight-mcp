@@ -157,6 +157,10 @@ func (e Element) check(known map[string]string, seen map[string]bool) error {
 	if e.Route != "" && !slices.Contains([]string{"straight", "elbow", "curved"}, e.Route) {
 		return &ValidationError{Msg: fmt.Sprintf("unknown route %q; use straight, elbow or curved", e.Route)}
 	}
+	// Excalidraw gives the elbow to arrows alone: a line would be drawn bent but read back straight.
+	if e.Type == "line" && e.Route == "elbow" {
+		return &ValidationError{Msg: "only an arrow can be elbow"}
+	}
 	if (e.X == nil) != (e.Y == nil) {
 		return &ValidationError{Msg: "x and y go together"}
 	}

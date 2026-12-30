@@ -166,8 +166,7 @@ func setArrowheads(raw Raw, arrows string) {
 // setRoute writes how a connector is drawn. An elbow arrow is elbowed, with
 // the keys Excalidraw keeps for its fixed segments; a curved one has
 // roundness; a straight one neither. A line is never elbowed, Excalidraw
-// giving the elbow to arrows alone: it is drawn through the points routed
-// for it.
+// giving the elbow to arrows alone, and Validate refusing it on a line.
 func setRoute(raw Raw, route string) {
 	if raw.str("type") == "arrow" {
 		raw["elbowed"] = route == "elbow"
