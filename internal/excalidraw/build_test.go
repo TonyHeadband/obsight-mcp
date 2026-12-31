@@ -655,3 +655,16 @@ func TestKnownTypes(t *testing.T) {
 		t.Errorf("known types: %v", types)
 	}
 }
+
+// The ids the request brings are spoken for from the start: a generated id
+// must not land on a name the run has yet to reach, a text's rename early in
+// the run above all.
+func TestBuilderTakesRequestNames(t *testing.T) {
+	b := newBuilder(Options{}, []Element{
+		{Type: "text", Text: "note"},
+		{ID: "reqName", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+	}, NewEnvelope(nil), buildNow)
+	if !b.taken["reqName"] {
+		t.Error("newBuilder leaves the request's names free, so newID can collide with one added later in the run")
+	}
+}

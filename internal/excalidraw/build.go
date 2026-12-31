@@ -36,7 +36,7 @@ type Options struct {
 // the arrow's length and at 11 times the font size, and the arrow growing
 // with it. now is the created and updated of what is written.
 func Build(in []Element, opt Options, stored Envelope, now time.Time) (Envelope, error) {
-	b := newBuilder(opt, stored, now)
+	b := newBuilder(opt, in, stored, now)
 	if err := Validate(in, opt.Direction, b.known); err != nil {
 		return Envelope{}, err
 	}
@@ -93,12 +93,20 @@ type builder struct {
 	taken   map[string]bool   // the ids spoken for, so that one the build makes is new
 }
 
-func newBuilder(opt Options, stored Envelope, now time.Time) *builder {
+func newBuilder(opt Options, in []Element, stored Envelope, now time.Time) *builder {
 	b := &builder{
 		ms: float64(now.UnixMilli()), append: opt.Append, dir: opt.Direction, known: KnownTypes(stored),
 		orig: map[string]Raw{}, simple: map[string]Element{}, raw: map[string]Raw{}, texts: map[string][]Raw{},
 		edited: map[string]bool{}, moved: map[string]bool{}, reroute: map[string]bool{}, refit: map[string]bool{},
 		groups: map[string]string{}, own: map[string]bool{}, taken: map[string]bool{},
+	}
+	// The ids the request brings are spoken for before the run starts, so
+	// that an id generated for an early element cannot collide with a name
+	// the run adds later.
+	for _, e := range in {
+		if e.ID != "" {
+			b.taken[e.ID] = true
+		}
 	}
 	for _, raw := range stored.Elements {
 		id := raw.str("id")
