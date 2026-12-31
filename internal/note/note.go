@@ -198,25 +198,21 @@ func (n Note) Render() []byte {
 	if !n.dirty {
 		return n.Raw
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(n.doc); err != nil {
+	fm, err := Marshal(n.doc)
+	if err != nil {
 		return n.Raw
 	}
-	enc.Close()
-	fm := buf.String()
 	if len(n.fm.Content) == 0 {
-		fm = ""
+		fm = nil
 	}
 	if n.eol == "\r\n" {
-		fm = strings.ReplaceAll(fm, "\n", "\r\n")
+		fm = bytes.ReplaceAll(fm, []byte("\n"), []byte("\r\n"))
 	}
 
 	var out bytes.Buffer
 	out.Write(n.bom)
 	out.WriteString("---" + n.eol)
-	out.WriteString(fm)
+	out.Write(fm)
 	closeTerm := n.closeTerm
 	if closeTerm == "" && len(n.Body) > 0 {
 		// The fence ended the file; a new body must not run into it.
@@ -225,6 +221,21 @@ func (n Note) Render() []byte {
 	out.WriteString("---" + closeTerm)
 	out.Write(n.Body)
 	return out.Bytes()
+}
+
+// Marshal writes v as YAML the way Render writes front matter, at the same
+// indent: a note created with it is a fixed point of its own updates. yaml.Marshal
+// indents block lists by 4 and Render by 2, so a created note's tags used to
+// change on its first update.
+func Marshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	enc.Close()
+	return buf.Bytes(), nil
 }
 
 func Hash(raw []byte) string {
