@@ -322,6 +322,9 @@ func (a *app) fail(op, p string, err error) error {
 		}
 		return fmt.Errorf("this note belongs to a person (author: %s); to let an agent edit it, the owner sets its author to an agent name and sets it back afterwards", a.authorOf(p))
 	case errors.Is(err, vault.ErrStale):
+		if isDrawingOp(op) {
+			return errors.New("drawing changed since you read it; call read_note and try again")
+		}
 		return errors.New("note changed since you read it; call read_note and try again")
 	case errors.Is(err, vault.ErrExists):
 		if isDrawingOp(op) {

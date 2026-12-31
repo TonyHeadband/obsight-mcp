@@ -215,7 +215,7 @@ func TestStaleUpdateRefused(t *testing.T) {
 	cs := e.connect(t, "tok-hermes")
 	structured(t, call(t, cs, "create_note", map[string]any{"title": "Idea", "body": "text", "folder": "Inbox"}))
 	res := call(t, cs, "update_note", map[string]any{"path": "Inbox/idea.md", "expected_hash": "deadbeef", "body": "x"})
-	if !res.IsError || !strings.Contains(text(res), "read_note") {
+	if !res.IsError || text(res) != "note changed since you read it; call read_note and try again" {
 		t.Fatalf("got %v %q", res.IsError, text(res))
 	}
 }
@@ -525,7 +525,7 @@ func TestDrawingRoundTrip(t *testing.T) {
 		t.Errorf("after update: %s", r["content"])
 	}
 	res = call(t, cs, "update_drawing", map[string]any{"path": path, "expected_hash": created["hash"], "elements": []any{}})
-	if !res.IsError || !strings.Contains(text(res), "read_note") {
+	if !res.IsError || text(res) != "drawing changed since you read it; call read_note and try again" {
 		t.Fatalf("stale hash: %v %q", res.IsError, text(res))
 	}
 }
