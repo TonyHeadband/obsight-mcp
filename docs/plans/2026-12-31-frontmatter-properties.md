@@ -1,6 +1,6 @@
 ---
 title: Front matter properties implementation plan
-status: building
+status: done
 date: 2026-12-31
 tracker: OBS-1
 spec: ../specs/2026-12-31-frontmatter-properties-design.md

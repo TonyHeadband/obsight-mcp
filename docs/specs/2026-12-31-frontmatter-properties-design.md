@@ -1,6 +1,6 @@
 ---
 title: Front matter properties on notes
-status: building
+status: done
 date: 2026-12-31
 tracker: OBS-1
 ---
