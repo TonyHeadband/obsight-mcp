@@ -199,6 +199,11 @@ than 3:1 and at least 1600 px). `create_drawing` and `update_drawing` return the
 | `check_drawing` | `path` | Reports a stored drawing's layout `issues`. |
 | `list_conflicts` | none | Lists sync conflict copies (`*.sync-conflict-*`) and the note each belongs to. |
 
+Every tool carries MCP tool annotations, all four hints set: the five readers are `readOnlyHint`, the
+two updates are `destructiveHint` (replace mode overwrites), and every tool is `idempotentHint`,
+because nothing overwrites and a stale hash refuses a repeat, and not open-world. Hosts use the hints
+to approve reads on their own and to warn before a write; a test pins them per tool.
+
 ## Agent guidance
 
 Agents learn how to use the vault in three layers:

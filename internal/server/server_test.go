@@ -757,3 +757,57 @@ func TestPropertyOrderFallsBackToSorted(t *testing.T) {
 		t.Fatalf("empty: %v", order)
 	}
 }
+
+// Hosts approve a read-only tool on their own and warn before a destructive
+// one, so the hints have to be true: a write tool marked read-only would be
+// silently approved. Every tool is pinned, and one added without an entry
+// here fails the test.
+func TestToolAnnotations(t *testing.T) {
+	want := map[string][4]bool{ // readOnly, destructive, idempotent, openWorld
+		"search":         {true, false, true, false},
+		"read_note":      {true, false, true, false},
+		"list_notes":     {true, false, true, false},
+		"check_drawing":  {true, false, true, false},
+		"list_conflicts": {true, false, true, false},
+		"create_note":    {false, false, true, false},
+		"create_drawing": {false, false, true, false},
+		"update_note":    {false, true, true, false},
+		"update_drawing": {false, true, true, false},
+		"move_note":      {false, false, true, false},
+	}
+	titles := map[string]string{
+		"search": "Search notes", "read_note": "Read a note", "list_notes": "List notes",
+		"check_drawing": "Check a drawing", "list_conflicts": "List sync conflicts",
+		"create_note": "Create a note", "create_drawing": "Create a drawing",
+		"update_note": "Update a note", "update_drawing": "Update a drawing", "move_note": "Move or rename a note",
+	}
+	res, err := setup(t).connect(t, "tok-hermes").ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, tl := range res.Tools {
+		h, ok := want[tl.Name]
+		if !ok {
+			t.Errorf("%s has no entry in the table; annotate it and pin its hints", tl.Name)
+			continue
+		}
+		seen[tl.Name] = true
+		a := tl.Annotations
+		if a == nil || a.DestructiveHint == nil || a.OpenWorldHint == nil {
+			t.Errorf("%s: annotations incomplete on the wire: %+v", tl.Name, a)
+			continue
+		}
+		if got := [4]bool{a.ReadOnlyHint, *a.DestructiveHint, a.IdempotentHint, *a.OpenWorldHint}; got != h {
+			t.Errorf("%s: hints %v, want %v", tl.Name, got, h)
+		}
+		if a.Title != titles[tl.Name] {
+			t.Errorf("%s: title %q, want %q", tl.Name, a.Title, titles[tl.Name])
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("%s is in the table but not served", name)
+		}
+	}
+}

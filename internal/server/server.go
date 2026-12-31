@@ -246,6 +246,20 @@ type conflictsOut struct {
 	Conflicts []conflictOut `json:"conflicts"`
 }
 
+// hints is a tool's annotations: what a host reads to approve a read-only
+// tool on its own and to warn before a destructive one, so they have to be
+// true. Every call is idempotent: nothing overwrites, and a stale hash refuses
+// a repeat, so a retry never applies a change twice. Every tool acts on the
+// vault alone, so no tool is open-world. DestructiveHint and OpenWorldHint are
+// pointers with omitempty in the SDK, and OpenAI's directory wants all four
+// hints as booleans, so they are set here rather than left to each tool.
+func hints(title string, readOnly, destructive bool) *mcp.ToolAnnotations {
+	closed := false
+	return &mcp.ToolAnnotations{
+		Title: title, ReadOnlyHint: readOnly, DestructiveHint: &destructive, IdempotentHint: true, OpenWorldHint: &closed,
+	}
+}
+
 func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 	searchDesc := "Search the notes as plain text (this vault is not indexed). " +
 		"Use it before answering questions about the user's ideas, plans, projects or notes, and cite the paths you used. " +
@@ -256,21 +270,21 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 			`Example: {"query": "garden irrigation plan"}; add "in": "memory" for extracted facts only.`
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "obsight-mcp", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
-	mcp.AddTool(srv, &mcp.Tool{Name: "search", Description: searchDesc}, recoverTool("search", a.search))
-	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a note's full text, its author, and the hash you must pass as expected_hash to update_note or move_note. " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "search", Annotations: hints("Search notes", true, false), Description: searchDesc}, recoverTool("search", a.search))
+	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Annotations: hints("Read a note", true, false), Description: "Read a note's full text, its author, and the hash you must pass as expected_hash to update_note or move_note. " +
 		"For a drawing, content is its elements. " +
 		`Example: {"path": "Projects/garden-plan.md"}.`}, recoverTool("read", a.read))
-	mcp.AddTool(srv, &mcp.Tool{Name: "list_notes", Description: "List notes (path, title, author, updated), optionally under one folder, sub-folders included. " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_notes", Annotations: hints("List notes", true, false), Description: "List notes (path, title, author, updated), optionally under one folder, sub-folders included. " +
 		`Example: {"folder": "Projects"}.`}, recoverTool("list", a.list))
-	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a new note written by you; the server sets author and timestamps. Pass folder or path; without either the call fails. " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Annotations: hints("Create a note", false, false), Description: "Create a new note written by you; the server sets author and timestamps. Pass folder or path; without either the call fails. " +
 		"It never overwrites: if the path exists, pick another title or path. " +
 		"Pass properties for structured fields (type, status, urls): Obsidian shows them in its Properties panel and Dataview and Bases can filter on them, where inline key:: value fields in the body stay plain text. A string in date form, like \"2026-03-01\", becomes a Date property. " +
 		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Projects/Garden", "tags": ["garden"], "properties": {"type": "project", "status": "active"}}.`}, recoverTool("create", a.create))
-	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace the body of, or append to, a note. Edits only notes an agent wrote; " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Annotations: hints("Update a note", false, true), Description: "Replace the body of, or append to, a note. Edits only notes an agent wrote; " +
 		"call read_note first and pass its hash as expected_hash. If the note changed since, read it again and retry. " +
 		"properties sets the note's front matter fields: omitted leaves them as they are; without append they replace the note's properties, an empty object clearing them; with append they merge into them. " +
 		`Example: {"path": "Projects/garden-plan.md", "expected_hash": "<hash from read_note>", "body": "More detail.", "append": true, "properties": {"status": "live"}}.`}, recoverTool("update", a.update))
-	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note an agent wrote. Call read_note first and pass its hash as expected_hash; " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Annotations: hints("Move or rename a note", false, false), Description: "Move or rename a note an agent wrote. Call read_note first and pass its hash as expected_hash; " +
 		"never overwrites an existing note. " +
 		`Example: {"from": "Projects/garden-plan.md", "to": "Archive/garden-plan.md", "expected_hash": "<hash>"}.`}, recoverTool("move", a.move))
 	createDrawingDesc := "Create an Excalidraw drawing the user opens in Obsidian. " +
@@ -279,19 +293,19 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 		"The name you give a text element is not the id read_note reports back: the plugin requires 8-character text ids. " +
 		"Pass folder or path (ending in .excalidraw.md). Never overwrites. " +
 		`Example: {"title": "Flow", "folder": "Excalidraw", "direction": "down", "elements": [{"id": "start", "type": "ellipse", "text": "Start"}, {"id": "work", "type": "rectangle", "text": "Do the work"}, {"type": "arrow", "from": "start", "to": "work", "text": "go"}]}.`
-	mcp.AddTool(srv, &mcp.Tool{Name: "create_drawing", Description: createDrawingDesc}, recoverTool("create_drawing", a.createDrawing))
+	mcp.AddTool(srv, &mcp.Tool{Name: "create_drawing", Annotations: hints("Create a drawing", false, false), Description: createDrawingDesc}, recoverTool("create_drawing", a.createDrawing))
 	updateDrawingDesc := "Change a drawing an agent wrote. " +
 		"Call read_note first and pass its hash as expected_hash. " +
 		"Send only what changes: an element's id keeps everything you do not mention. " +
 		"Without append, elements you do not send are removed. " +
 		"In replace mode an arrow that names a stored element the request does not send back loses that end. " +
 		`Example: {"path": "Excalidraw/flow.excalidraw.md", "expected_hash": "<hash from read_note>", "elements": [{"id": "work", "text": "Do the work today"}], "append": true}.`
-	mcp.AddTool(srv, &mcp.Tool{Name: "update_drawing", Description: updateDrawingDesc}, recoverTool("update_drawing", a.updateDrawing))
+	mcp.AddTool(srv, &mcp.Tool{Name: "update_drawing", Annotations: hints("Update a drawing", false, true), Description: updateDrawingDesc}, recoverTool("update_drawing", a.updateDrawing))
 	checkDrawingDesc := "Report the layout issues of a drawing: errors (a label outside its shape, an arrow through a shape, a broken word) and warnings (detours, overlaps, a diagram too wide). " +
 		"Fix every error before finishing a drawing. " +
 		`Example: {"path": "Excalidraw/flow.excalidraw.md"}.`
-	mcp.AddTool(srv, &mcp.Tool{Name: "check_drawing", Description: checkDrawingDesc}, recoverTool("check_drawing", a.checkDrawing))
-	mcp.AddTool(srv, &mcp.Tool{Name: "list_conflicts", Description: "List sync conflict copies (two devices edited a note at once) and the note each belongs to. " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "check_drawing", Annotations: hints("Check a drawing", true, false), Description: checkDrawingDesc}, recoverTool("check_drawing", a.checkDrawing))
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_conflicts", Annotations: hints("List sync conflicts", true, false), Description: "List sync conflict copies (two devices edited a note at once) and the note each belongs to. " +
 		"Tell the user about them; you cannot resolve them."}, recoverTool("conflicts", a.conflicts))
 	return srv
 }
