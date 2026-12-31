@@ -151,10 +151,10 @@ func unrotate(shape Raw, p Point, shapeBox box) Point {
 }
 
 // insideShape reports whether p lies inside the shape, at least inset pixels
-// from its outline: a diamond by |dx|+|dy| < 1, the half-widths the largest
-// rhombus it holds; an ellipse by dx²+dy² < 1, the half-widths the largest
-// inscribed rectangle; anything else by its box. The shape's angle turns the
-// point back into its unrotated frame first.
+// from its outline: a diamond by |dx|+|dy| < 1, the largest rhombus the box
+// holds; an ellipse by dx²+dy² < 1, the largest ellipse the box holds;
+// anything else by its box. The shape's angle turns the point back into its
+// unrotated frame first.
 func insideShape(shape Raw, p Point, inset float64, shapeBox box) bool {
 	if angle, _ := shape.number("angle"); angle != 0 {
 		p = unrotate(shape, p, shapeBox)

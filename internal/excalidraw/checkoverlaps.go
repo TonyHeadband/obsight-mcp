@@ -24,20 +24,27 @@ func (c *checker) checkShapeOverlaps() {
 	}
 }
 
-// checkTextOverlaps is text_overlap: two texts whose boxes meet by more than
-// a speck, a text's box standing in for the ink of its lines, which the
-// official checker measures out of the drawn glyphs and we do not.
-func (c *checker) checkTextOverlaps() {
+// plainTexts is the scene's texts that are no connector's label: free text
+// and the labels of shapes. An arrow's label is the label checks' own.
+func (c *checker) plainTexts() []Raw {
 	var texts []Raw
 	for _, raw := range c.els {
 		if raw.str("type") != "text" {
 			continue
 		}
 		if container := c.byID[raw.str("containerId")]; container != nil && isConnector(container.str("type")) {
-			continue // an arrow's label is the label checks' own
+			continue
 		}
 		texts = append(texts, raw)
 	}
+	return texts
+}
+
+// checkTextOverlaps is text_overlap: two texts whose boxes meet by more than
+// a speck, a text's box standing in for the ink of its lines, which the
+// official checker measures out of the drawn glyphs and we do not.
+func (c *checker) checkTextOverlaps() {
+	texts := c.plainTexts()
 	for i, a := range texts {
 		aBox := c.boxes[a.str("id")]
 		for _, b := range texts[i+1:] {
@@ -57,16 +64,7 @@ func (c *checker) checkTextOverlaps() {
 // text. An arrow through a shape's label is that shape's arrow_through_shape,
 // so of bound text only a line's way through is reported here.
 func (c *checker) checkLinesThroughText() {
-	var texts []Raw
-	for _, raw := range c.els {
-		if raw.str("type") != "text" {
-			continue
-		}
-		if container := c.byID[raw.str("containerId")]; container != nil && isConnector(container.str("type")) {
-			continue
-		}
-		texts = append(texts, raw)
-	}
+	texts := c.plainTexts()
 	for _, raw := range c.els {
 		typ := raw.str("type")
 		if !isConnector(typ) {

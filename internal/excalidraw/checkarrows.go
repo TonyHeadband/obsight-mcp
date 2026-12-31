@@ -18,13 +18,15 @@ type connector struct {
 	connBox              box
 }
 
-// checkConnectors walks the arrows and lines: through a shape they are not
-// bound to, inside the shape an end is bound to, longer than the distance
-// they bridge, and free ends that look attached to a shape they are not
-// bound to.
+// checkConnectors walks the arrows and lines. An arrow is judged through a
+// shape it is not bound to, inside the shape an end is bound to, and longer
+// than the distance it bridges; a line takes no part in those, being the
+// decoration pattern (gridlines, dividers). Both have their free ends judged
+// where they look attached to a shape they are not bound to.
 func (c *checker) checkConnectors() {
 	for _, raw := range c.els {
-		if !isConnector(raw.str("type")) {
+		typ := raw.str("type")
+		if !isConnector(typ) {
 			continue
 		}
 		path := pathPoints(raw)
@@ -42,15 +44,17 @@ func (c *checker) checkConnectors() {
 		}
 		conn.startShape = c.shapeFor(conn.startID)
 		conn.endShape = c.shapeFor(conn.endID)
-		c.checkThroughShapes(conn)
-		c.checkDetour(conn)
-		c.checkInsideBoundShape(conn)
+		if typ == "arrow" {
+			c.checkThroughShapes(conn)
+			c.checkDetour(conn)
+			c.checkInsideBoundShape(conn)
+		}
 		c.checkUnboundEnds(conn)
 	}
 }
 
-// checkThroughShapes is arrow_through_shape: a path that runs more than
-// edgeTolerance inside a shape the connector is not bound to.
+// checkThroughShapes is arrow_through_shape: an arrow's path that runs more
+// than edgeTolerance inside a shape it is not bound to.
 func (c *checker) checkThroughShapes(conn connector) {
 	samples, _ := walkPath(conn.path, 0, 0)
 	for _, shape := range c.shapeList {
@@ -80,8 +84,8 @@ func (c *checker) checkThroughShapes(conn connector) {
 }
 
 // checkDetour is arrow_detour: a path much longer than the distance between
-// its ends. The official checker applies this to its elbow arrows; the plan's
-// table states it for a connector of any route, so it is.
+// its ends. The official checker applies this to its elbow arrows, and the
+// check is the arrow's alone: a line is the decoration pattern.
 func (c *checker) checkDetour(conn connector) {
 	if conn.startShape != nil && conn.endShape != nil && conn.startShape.str("id") == conn.endShape.str("id") {
 		return // a self-loop
@@ -99,10 +103,10 @@ func (c *checker) checkDetour(conn connector) {
 	}
 }
 
-// checkInsideBoundShape is arrow_inside_bound_shape: a connector that runs
+// checkInsideBoundShape is arrow_inside_bound_shape: an arrow that runs
 // inside the shape one of its ends is bound to instead of stopping at its
-// edge. A connector from a container to a shape inside it can only run
-// inside, and one bound mode "inside" points there on purpose.
+// edge. An arrow from a container to a shape inside it can only run inside,
+// and one bound mode "inside" points there on purpose.
 func (c *checker) checkInsideBoundShape(conn connector) {
 	samples, total := walkPath(conn.path, 0, 0)
 	for _, e := range []struct {

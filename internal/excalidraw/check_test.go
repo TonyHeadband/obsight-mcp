@@ -70,6 +70,19 @@ func TestCheckArrows(t *testing.T) {
 	}
 }
 
+func TestCheckLineDecoration(t *testing.T) {
+	// A line through a shape is decoration (a gridline, a divider), not an
+	// arrow through it: the through-shape, detour and inside-bound checks are
+	// the arrow's alone.
+	env := mustBuild(t, []Element{
+		{ID: "c", Type: "rectangle", X: ptr(200.0), Y: ptr(40.0), Width: ptr(60.0), Height: ptr(20.0)},
+		{Type: "line", FromPoint: &Point{100, 50}, ToPoint: &Point{300, 50}},
+	}, Options{})
+	if codes := issueCodes(Check(env)); len(codes) != 0 {
+		t.Errorf("a line through c is decoration, not arrow_through_shape: %v", codes)
+	}
+}
+
 func TestCheckSeverityOrder(t *testing.T) {
 	// Errors come before warnings, whatever their scene order: the line is first in the scene,
 	// its free end 6 px off the rectangle's edge after the shrink, and the rectangle's label,
@@ -116,6 +129,20 @@ func TestCheckTightText(t *testing.T) {
 	}, Options{})
 	if codes := issueCodes(Check(env)); !slices.Contains(codes, "tight_text") {
 		t.Errorf("text 5 px from the box's edge: %v", codes)
+	}
+}
+
+func TestCheckTightLabel(t *testing.T) {
+	// A bound label aligned to a side sits at the editor's fixed 5 px
+	// padding: warning tight_text, where the build's centred labels are
+	// exempt.
+	env := mustBuild(t, []Element{{ID: "a", Type: "rectangle", Text: "label", X: ptr(0.0), Y: ptr(0.0), Width: ptr(300.0)}}, Options{})
+	label := textOf(env, rectID(env))
+	label["textAlign"] = "left"
+	label["x"] = 5.0
+	issues := Check(env)
+	if len(issues) == 0 || issues[0].Code != "tight_text" || issues[0].Severity != "warning" {
+		t.Fatalf("%+v", issues)
 	}
 }
 
@@ -203,6 +230,20 @@ func TestCheckMalformed(t *testing.T) {
 		{"id": "c", "type": "text", "containerId": "b", "text": "x", "originalText": "x"},
 	}}
 	Check(env)
+}
+
+func TestCheckLabelOverShape(t *testing.T) {
+	// An arrow's label lying over a shape it is not bound to: warning
+	// label_overlap.
+	env := mustBuild(t, []Element{
+		{ID: "a", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)},
+		{ID: "b", Type: "rectangle", X: ptr(300.0), Y: ptr(0.0)},
+		{Type: "arrow", From: "a", To: "b", Text: "midway"},
+		{ID: "m", Type: "rectangle", X: ptr(225.0), Y: ptr(20.0), Width: ptr(70.0), Height: ptr(40.0)},
+	}, Options{})
+	if codes := issueCodes(Check(env)); !slices.Contains(codes, "label_overlap") {
+		t.Errorf("the label covers m: %v", codes)
+	}
 }
 
 // rectID is the id of the scene's first rectangle, as the tests above reach a
