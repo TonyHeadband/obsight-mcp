@@ -102,7 +102,7 @@ func (v *Vault) ReadDrawing(rel string) (excalidraw.File, string, error) {
 	raw, err := os.ReadFile(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return excalidraw.File{}, "", fmt.Errorf("no drawing at %q; check the path: %w", rel, err)
+			return excalidraw.File{}, "", fmt.Errorf("%q: %w", rel, err)
 		}
 		return excalidraw.File{}, "", err
 	}
