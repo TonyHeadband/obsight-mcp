@@ -14,8 +14,6 @@ import (
 	"time"
 	"unicode"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/TonyHeadband/obsight-mcp/internal/note"
 )
 
@@ -33,6 +31,7 @@ type CreateInput struct {
 	Path, Folder, Title, Body, Source string
 	Tags                              []string
 	Hindsight                         note.Kind
+	Properties                        note.Properties
 }
 
 // frontMatter fixes the key order of newly created notes and drawings.
@@ -94,9 +93,13 @@ func (v *Vault) target(exact, folder, title, ext string, now time.Time) (rel, ab
 }
 
 // Create writes a new note authored by author and never overwrites an existing file.
+// Its front matter is the reserved keys, then the properties in the order given.
 func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash string, err error) {
 	if IsDrawing(in.Path) {
 		return "", "", ErrDrawingPath
+	}
+	if err := in.Properties.Validate(); err != nil {
+		return "", "", err
 	}
 	rel, abs, err := v.target(in.Path, in.Folder, in.Title, ".md", now)
 	if err != nil {
@@ -110,7 +113,7 @@ func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash 
 	if tags == nil {
 		tags = []string{}
 	}
-	fm, err := yaml.Marshal(frontMatter{Author: author, Created: now.Truncate(time.Second), Updated: now.Truncate(time.Second), Source: in.Source, Hindsight: in.Hindsight, Tags: tags})
+	fm, err := note.Marshal(frontMatter{Author: author, Created: now.Truncate(time.Second), Updated: now.Truncate(time.Second), Source: in.Source, Hindsight: in.Hindsight, Tags: tags})
 	if err != nil {
 		return "", "", err
 	}
@@ -121,9 +124,11 @@ func (v *Vault) Create(author string, in CreateInput, now time.Time) (rel, hash 
 	if body != "" && !strings.HasSuffix(body, "\n") {
 		body += "\n"
 	}
-	data := append([]byte("---\n"), fm...)
-	data = append(data, "---\n"...)
-	data = append(data, body...)
+	// The note is built as it will be written, then given its properties, so
+	// Render returns it whole whether or not a property changed anything.
+	n := note.Parse(bytes.Join([][]byte{[]byte("---\n"), fm, []byte("---\n"), []byte(body)}, nil))
+	n.SetProperties(in.Properties, false)
+	data := n.Render()
 
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return "", "", err
@@ -171,7 +176,9 @@ func (v *Vault) owned(author, rel, expectedHash string) (abs string, raw []byte,
 // Update changes a note the caller wrote. With appendOnly, text is added after
 // the existing bytes and nothing before it, front matter included, is touched.
 // Otherwise the body is replaced and only `updated` changes in the front matter.
-func (v *Vault) Update(author, rel, expectedHash, body string, appendOnly bool, now time.Time) (string, error) {
+// Properties are written after `updated`: nil leaves them as they are, and
+// otherwise they replace the note's own, or merge into them under appendOnly.
+func (v *Vault) Update(author, rel, expectedHash, body string, appendOnly bool, props note.Properties, now time.Time) (string, error) {
 	if IsDrawing(rel) {
 		return "", ErrDrawingPath
 	}
@@ -179,8 +186,14 @@ func (v *Vault) Update(author, rel, expectedHash, body string, appendOnly bool, 
 	if err != nil {
 		return "", err
 	}
+	if err := props.Validate(); err != nil {
+		return "", err
+	}
 	n := note.Parse(raw)
 	n.Set("updated", now.Truncate(time.Second))
+	if props != nil {
+		n.SetProperties(props, appendOnly)
+	}
 	if appendOnly {
 		sep := "\n"
 		if bytes.Contains(raw, []byte("\r\n")) {

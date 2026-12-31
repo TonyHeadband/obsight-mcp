@@ -514,7 +514,7 @@ func embedLink(rel string) string {
 }
 
 func (a *app) update(_ context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, updateOut, error) {
-	hash, err := a.v.Update(a.author, in.Path, in.ExpectedHash, in.Body, in.Append, a.now())
+	hash, err := a.v.Update(a.author, in.Path, in.ExpectedHash, in.Body, in.Append, nil, a.now())
 	if err != nil {
 		return nil, updateOut{}, a.fail("update_note", in.Path, err)
 	}

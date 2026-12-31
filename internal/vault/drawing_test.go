@@ -101,7 +101,7 @@ func TestNoteToolsRefuseDrawings(t *testing.T) {
 		t.Errorf("create_note path: %v", err)
 	}
 	rel, _, _ := v.CreateDrawing("hermes", DrawingInput{Path: "a.excalidraw.md", Env: env(t)}, testNow)
-	if _, err := v.Update("hermes", rel, note.Hash([]byte(readFile(t, v, rel))), "junk", false, testNow); !errors.Is(err, ErrDrawingPath) {
+	if _, err := v.Update("hermes", rel, note.Hash([]byte(readFile(t, v, rel))), "junk", false, nil, testNow); !errors.Is(err, ErrDrawingPath) {
 		t.Errorf("update_note: %v", err)
 	}
 	if !strings.Contains(readFile(t, v, rel), "excalidraw-plugin: parsed") {

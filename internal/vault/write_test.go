@@ -73,15 +73,16 @@ func TestCreateOptionalFields(t *testing.T) {
 	}
 }
 
-// A note's tags are go-yaml's block list; only a drawing's are in flow style,
-// as the Excalidraw plugin writes them.
+// A note's tags are go-yaml's block list at the indent update_note re-encodes
+// with, so a created note is a fixed point of its updates; only a drawing's
+// are in flow style, as the Excalidraw plugin writes them.
 func TestNoteTagsStayBlockStyle(t *testing.T) {
 	v := testVault(t)
 	rel, _, err := v.Create("hermes", CreateInput{Path: "n.md", Tags: []string{"a", "b"}}, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, v, rel); !strings.Contains(got, "\ntags:\n    - a\n    - b\n") {
+	if got := readFile(t, v, rel); !strings.Contains(got, "\ntags:\n  - a\n  - b\n") {
 		t.Errorf("a note's tags:\n%s", got)
 	}
 }
@@ -125,11 +126,20 @@ func TestCreateRefusesObsidianDir(t *testing.T) {
 
 const ownNote = "---\nauthor: hermes\ncreated: x\nupdated: x\ntags: []\n---\nold body\n"
 
+// props builds properties from alternating keys and values.
+func props(pairs ...any) note.Properties {
+	var out note.Properties
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, note.Property{Key: pairs[i].(string), Value: pairs[i+1]})
+	}
+	return out
+}
+
 func TestUpdateOwnNoteReplace(t *testing.T) {
 	v := testVault(t)
 	write(t, v, "n.md", ownNote)
 	_, h, _ := v.Read("n.md")
-	nh, err := v.Update("hermes", "n.md", h, "new body\n", false, testNow)
+	nh, err := v.Update("hermes", "n.md", h, "new body\n", false, nil, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +157,7 @@ func TestUpdateAppend(t *testing.T) {
 	v := testVault(t)
 	write(t, v, "n.md", ownNote)
 	_, h, _ := v.Read("n.md")
-	if _, err := v.Update("hermes", "n.md", h, "more", true, testNow); err != nil {
+	if _, err := v.Update("hermes", "n.md", h, "more", true, nil, testNow); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(ownNote, "updated: x", "updated: 2026-12-08T10:30:00+01:00", 1) + "\nmore"
@@ -158,7 +168,7 @@ func TestUpdateAppend(t *testing.T) {
 	crlf := "---\r\nauthor: hermes\r\n---\r\nline\r\n"
 	write(t, v, "c.md", crlf)
 	_, h, _ = v.Read("c.md")
-	if _, err := v.Update("hermes", "c.md", h, "more", true, testNow); err != nil {
+	if _, err := v.Update("hermes", "c.md", h, "more", true, nil, testNow); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, v, "c.md"); got != strings.Replace(crlf, "author: hermes\r\n", "author: hermes\r\nupdated: 2026-12-08T10:30:00+01:00\r\n", 1)+"\r\nmore" {
@@ -181,7 +191,7 @@ func TestUpdateHumanNote(t *testing.T) {
 			v := testVault(t)
 			write(t, v, "h.md", content)
 			// A wrong hash must still report ownership first.
-			_, err := v.Update("hermes", "h.md", "wrong", "x", appendOnly, testNow)
+			_, err := v.Update("hermes", "h.md", "wrong", "x", appendOnly, nil, testNow)
 			if !errors.Is(err, ErrNotOwner) {
 				t.Errorf("%s: err = %v", name, err)
 			}
@@ -196,7 +206,7 @@ func TestAgentNotesAreSharedByAgents(t *testing.T) {
 	v := testVault(t)
 	write(t, v, "o.md", "---\nauthor: claude-code\ncreated: x\nupdated: x\ntags: []\n---\nbody\n")
 	_, h, _ := v.Read("o.md")
-	if _, err := v.Update("hermes", "o.md", h, "new\n", false, testNow); err != nil {
+	if _, err := v.Update("hermes", "o.md", h, "new\n", false, nil, testNow); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	n, h, _ := v.Read("o.md")
@@ -213,7 +223,7 @@ func TestCallerMustBeAnAgent(t *testing.T) {
 	write(t, v, "n.md", "---\nauthor: hermes\n---\nbody\n")
 	_, h, _ := v.Read("n.md")
 	for _, caller := range []string{"alice", ""} {
-		if _, err := v.Update(caller, "n.md", h, "x", false, testNow); !errors.Is(err, ErrNotOwner) {
+		if _, err := v.Update(caller, "n.md", h, "x", false, nil, testNow); !errors.Is(err, ErrNotOwner) {
 			t.Errorf("update as %q: err = %v", caller, err)
 		}
 		if err := v.Move(caller, "n.md", "yours.md", h); !errors.Is(err, ErrNotOwner) {
@@ -231,7 +241,7 @@ func TestUpdateStaleHash(t *testing.T) {
 	_, h, _ := v.Read("n.md")
 	human := ownNote + "human edit\n"
 	write(t, v, "n.md", human)
-	if _, err := v.Update("hermes", "n.md", h, "x", false, testNow); !errors.Is(err, ErrStale) {
+	if _, err := v.Update("hermes", "n.md", h, "x", false, nil, testNow); !errors.Is(err, ErrStale) {
 		t.Fatalf("err = %v", err)
 	}
 	if readFile(t, v, "n.md") != human {
@@ -241,7 +251,7 @@ func TestUpdateStaleHash(t *testing.T) {
 
 func TestUpdateMissing(t *testing.T) {
 	v := testVault(t)
-	if _, err := v.Update("hermes", "nope.md", "h", "x", false, testNow); !errors.Is(err, ErrNotFound) {
+	if _, err := v.Update("hermes", "nope.md", "h", "x", false, nil, testNow); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -254,7 +264,7 @@ func TestUpdateKeepsFileMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, h, _ := v.Read("n.md")
-	if _, err := v.Update("hermes", "n.md", h, "x", false, testNow); err != nil {
+	if _, err := v.Update("hermes", "n.md", h, "x", false, nil, testNow); err != nil {
 		t.Fatal(err)
 	}
 	fi, _ := os.Stat(p)
@@ -330,7 +340,7 @@ func TestAtomicWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.Update("hermes", rel, h, "x", false, testNow); err != nil {
+	if _, err := v.Update("hermes", rel, h, "x", false, nil, testNow); err != nil {
 		t.Fatal(err)
 	}
 	tmps, _ := filepath.Glob(filepath.Join(v.Root, "Inbox", "*.tmp"))
@@ -391,7 +401,7 @@ func TestTimestampsDropFractionalSeconds(t *testing.T) {
 	if got := readFile(t, v, rel); !strings.Contains(got, "\ncreated: 2026-12-08T10:30:00+01:00\nupdated: 2026-12-08T10:30:00+01:00\n") {
 		t.Fatalf("got %q", got)
 	}
-	if _, err := v.Update("hermes", rel, h, "x", false, frac.Add(5*time.Second)); err != nil {
+	if _, err := v.Update("hermes", rel, h, "x", false, nil, frac.Add(5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, v, rel); !strings.Contains(got, "\nupdated: 2026-12-08T10:30:05+01:00\n") {
@@ -406,7 +416,7 @@ func TestSymlinkedNoteIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, h, _ := v.Read("alias.md")
-	if _, err := v.Update("hermes", "alias.md", h, "x", false, testNow); !errors.Is(err, ErrNotOwner) {
+	if _, err := v.Update("hermes", "alias.md", h, "x", false, nil, testNow); !errors.Is(err, ErrNotOwner) {
 		t.Fatalf("update err = %v", err)
 	}
 	if err := v.Move("hermes", "alias.md", "moved.md", h); !errors.Is(err, ErrNotOwner) {
@@ -427,7 +437,7 @@ func TestUpdateNoteWhoseClosingFenceEndsFile(t *testing.T) {
 	v := testVault(t)
 	write(t, v, "n.md", "---\nauthor: hermes\n---")
 	_, h, _ := v.Read("n.md")
-	if _, err := v.Update("hermes", "n.md", h, "hello", false, testNow); err != nil {
+	if _, err := v.Update("hermes", "n.md", h, "hello", false, nil, testNow); err != nil {
 		t.Fatal(err)
 	}
 	n, _, err := v.Read("n.md")
@@ -463,5 +473,147 @@ func TestCreateNeedsFolderOrPath(t *testing.T) {
 	}
 	if _, _, err := v.Create("hermes", CreateInput{Title: "Idea", Folder: "   "}, testNow); !errors.Is(err, ErrNoTarget) {
 		t.Fatalf("whitespace folder: err = %v", err)
+	}
+}
+
+func TestCreateWithProperties(t *testing.T) {
+	v := testVault(t)
+	rel, _, err := v.Create("hermes", CreateInput{Path: "n.md", Body: "b", Tags: []string{"t"}, Properties: props("type", "service", "exposure", "public-edge", "urls", []any{"a", "b"}, "port", float64(8080), "tls", true)}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "---\nauthor: hermes\ncreated: 2026-12-08T10:30:00+01:00\nupdated: 2026-12-08T10:30:00+01:00\nsource: \"\"\ntags:\n  - t\ntype: service\nexposure: public-edge\nurls:\n  - a\n  - b\nport: 8080\ntls: true\n---\nb\n"
+	if got := readFile(t, v, rel); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+// A note is a fixed point of its updates: sending the properties a note
+// already has writes the bytes an update that sent none would.
+func TestCreateThenUpdateIsByteStable(t *testing.T) {
+	v := testVault(t)
+	props := props("type", "service", "urls", []any{"a", "b"}, "version", "1.2", "text", "a\nb")
+	rel, _, err := v.Create("hermes", CreateInput{Path: "n.md", Body: "b", Tags: []string{"t"}, Properties: props}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel2, _, err := v.Create("hermes", CreateInput{Path: "m.md", Body: "b", Tags: []string{"t"}, Properties: props}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, h, _ := v.Read(rel)
+	_, h2, _ := v.Read(rel2)
+	with, err := v.Update("hermes", rel, h, "b", false, props, testNow.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := v.Update("hermes", rel2, h2, "b", false, nil, testNow.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if with != without || readFile(t, v, rel) != readFile(t, v, rel2) {
+		t.Fatalf("with properties:\n%s\nwithout:\n%s", readFile(t, v, rel), readFile(t, v, rel2))
+	}
+}
+
+func TestUpdateProperties(t *testing.T) {
+	start := "---\nauthor: hermes\ntags: []\ntype: old\nkeep: 1\n---\nbody\n"
+	// Omitted: untouched.
+	v := testVault(t)
+	write(t, v, "n.md", start)
+	_, h, _ := v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "new\n", false, nil, testNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, v, "n.md"); !strings.Contains(got, "type: old\nkeep: 1\n") {
+		t.Fatalf("omitted properties changed:\n%s", got)
+	}
+	// Replace: unnamed keys go.
+	write(t, v, "n.md", start)
+	_, h, _ = v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "new\n", false, props("type", "service"), testNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, v, "n.md"); !strings.Contains(got, "type: service\n") || strings.Contains(got, "keep") {
+		t.Fatalf("replace:\n%s", got)
+	}
+	// Append: merged, the rest kept. A note without `updated` gains it where
+	// Set puts a new key, and a merged new key follows it.
+	write(t, v, "n.md", start)
+	_, h, _ = v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "more", true, props("type", "service", "tls", true), testNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, v, "n.md"); !strings.Contains(got, "type: service\nkeep: 1\nupdated: 2026-12-08T10:30:00+01:00\ntls: true\n---\nbody\n\nmore") {
+		t.Fatalf("merge:\n%s", got)
+	}
+	// Empty: cleared.
+	write(t, v, "n.md", start)
+	_, h, _ = v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "new\n", false, note.Properties{}, testNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, v, "n.md"); strings.Contains(got, "type") || strings.Contains(got, "keep") {
+		t.Fatalf("clear:\n%s", got)
+	}
+}
+
+// A list Obsidian or a person wrote in flow style is written as a block list
+// once, and from then on the bytes are stable.
+func TestUpdateRewritesAFlowListOnce(t *testing.T) {
+	v := testVault(t)
+	write(t, v, "n.md", "---\nauthor: hermes\nurls: [a, b]\n---\nb\n")
+	_, h, _ := v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "b", false, props("urls", []string{"a", "b"}), testNow); err != nil {
+		t.Fatal(err)
+	}
+	first := readFile(t, v, "n.md")
+	if !strings.Contains(first, "urls:\n  - a\n  - b\n") {
+		t.Fatalf("first:\n%s", first)
+	}
+	_, h, _ = v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "b", false, props("urls", []string{"a", "b"}), testNow.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if second := readFile(t, v, "n.md"); second != strings.Replace(first, "10:30:00", "10:30:01", 1) {
+		t.Fatalf("second:\n%s", second)
+	}
+}
+
+func TestPropertyRefusalsWriteNothing(t *testing.T) {
+	v := testVault(t)
+	var pe *note.PropertyError
+	for _, props := range []note.Properties{
+		{{Key: "tags", Value: "x"}}, {{Key: "o", Value: map[string]any{}}}, {{Key: "", Value: "x"}},
+	} {
+		if _, _, err := v.Create("hermes", CreateInput{Path: "Inbox/n.md", Title: "T", Properties: props}, testNow); !errors.As(err, &pe) {
+			t.Errorf("create %v: err = %v", props, err)
+		}
+		if _, err := os.Stat(filepath.Join(v.Root, "Inbox", "n.md")); !os.IsNotExist(err) {
+			t.Errorf("create %v wrote a file", props)
+		}
+		if entries, _ := os.ReadDir(v.Root); len(entries) != 0 {
+			t.Errorf("create %v made a folder", props)
+		}
+	}
+	write(t, v, "n.md", ownNote)
+	_, h, _ := v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "x", false, props("author", "me"), testNow); !errors.As(err, &pe) || pe.Key != "author" {
+		t.Errorf("update: err = %v", err)
+	}
+	if readFile(t, v, "n.md") != ownNote {
+		t.Fatal("update wrote")
+	}
+}
+
+func TestPropertiesOnHumanNoteRefused(t *testing.T) {
+	v := testVault(t)
+	write(t, v, "n.md", "---\nauthor: alice\ntype: old\n---\nb\n")
+	_, h, _ := v.Read("n.md")
+	if _, err := v.Update("hermes", "n.md", h, "x", false, props("tags", "x"), testNow); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("err = %v", err)
+	}
+	if readFile(t, v, "n.md") != "---\nauthor: alice\ntype: old\n---\nb\n" {
+		t.Fatal("changed")
 	}
 }
