@@ -156,13 +156,14 @@ type listOut struct {
 }
 
 type createIn struct {
-	Title     string   `json:"title" jsonschema:"note title; becomes the first heading"`
-	Body      string   `json:"body" jsonschema:"Markdown body"`
-	Folder    string   `json:"folder,omitempty" jsonschema:"vault-relative folder for the note, e.g. Projects/Garden; the file name is a slug of the title. Required unless path is given"`
-	Path      string   `json:"path,omitempty" jsonschema:"exact vault-relative .md path, e.g. Projects/garden-plan.md. Required unless folder is given"`
-	Tags      []string `json:"tags,omitempty"`
-	Hindsight string   `json:"hindsight,omitempty" jsonschema:"knowledge, memory or none; defaults by folder"`
-	Source    string   `json:"source,omitempty" jsonschema:"where the content came from (default mcp)"`
+	Title      string         `json:"title" jsonschema:"note title; becomes the first heading"`
+	Body       string         `json:"body" jsonschema:"Markdown body"`
+	Folder     string         `json:"folder,omitempty" jsonschema:"vault-relative folder for the note, e.g. Projects/Garden; the file name is a slug of the title. Required unless path is given"`
+	Path       string         `json:"path,omitempty" jsonschema:"exact vault-relative .md path, e.g. Projects/garden-plan.md. Required unless folder is given"`
+	Tags       []string       `json:"tags,omitempty"`
+	Hindsight  string         `json:"hindsight,omitempty" jsonschema:"knowledge, memory or none; defaults by folder"`
+	Source     string         `json:"source,omitempty" jsonschema:"where the content came from (default mcp)"`
+	Properties map[string]any `json:"properties,omitempty" jsonschema:"front matter properties for Obsidian's Properties panel, Bases and Dataview, e.g. {\"type\":\"service\",\"urls\":[\"https://a\"]}; each value is a string, a number, a boolean or a list of strings. Prefer them to inline key:: value fields in the body"`
 }
 
 type createOut struct {
@@ -171,10 +172,11 @@ type createOut struct {
 }
 
 type updateIn struct {
-	Path         string `json:"path"`
-	ExpectedHash string `json:"expected_hash" jsonschema:"the hash from read_note"`
-	Body         string `json:"body" jsonschema:"new body, or text to add when append is true"`
-	Append       bool   `json:"append,omitempty" jsonschema:"add the body after the existing text instead of replacing it"`
+	Path         string         `json:"path"`
+	ExpectedHash string         `json:"expected_hash" jsonschema:"the hash from read_note"`
+	Body         string         `json:"body" jsonschema:"new body, or text to add when append is true"`
+	Append       bool           `json:"append,omitempty" jsonschema:"add the body after the existing text instead of replacing it"`
+	Properties   map[string]any `json:"properties,omitempty" jsonschema:"the note's front matter properties, each a string, a number, a boolean or a list of strings: omitted leaves them as they are, an empty object clears them, without append they replace the note's, with append they merge into them"`
 }
 
 type updateOut struct {
@@ -262,10 +264,12 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 		`Example: {"folder": "Projects"}.`}, recoverTool("list", a.list))
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a new note written by you; the server sets author and timestamps. Pass folder or path; without either the call fails. " +
 		"It never overwrites: if the path exists, pick another title or path. " +
-		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Projects/Garden", "tags": ["garden"]}.`}, recoverTool("create", a.create))
+		"Pass properties for structured fields (type, status, urls): Obsidian shows them in its Properties panel and Dataview and Bases can filter on them, where inline key:: value fields in the body stay plain text. " +
+		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Projects/Garden", "tags": ["garden"], "properties": {"type": "project", "status": "active"}}.`}, recoverTool("create", a.create))
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace the body of, or append to, a note. Edits only notes an agent wrote; " +
 		"call read_note first and pass its hash as expected_hash. If the note changed since, read it again and retry. " +
-		`Example: {"path": "Projects/garden-plan.md", "expected_hash": "<hash from read_note>", "body": "More detail.", "append": true}.`}, recoverTool("update", a.update))
+		"properties sets the note's front matter fields: omitted leaves them as they are; without append they replace the note's properties, an empty object clearing them; with append they merge into them. " +
+		`Example: {"path": "Projects/garden-plan.md", "expected_hash": "<hash from read_note>", "body": "More detail.", "append": true, "properties": {"status": "live"}}.`}, recoverTool("update", a.update))
 	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note an agent wrote. Call read_note first and pass its hash as expected_hash; " +
 		"never overwrites an existing note. " +
 		`Example: {"from": "Projects/garden-plan.md", "to": "Archive/garden-plan.md", "expected_hash": "<hash>"}.`}, recoverTool("move", a.move))
@@ -309,9 +313,12 @@ func recoverTool[In, Out any](name string, h mcp.ToolHandlerFor[In, Out]) mcp.To
 // fail turns an error into a tool-level error result with a plain sentence.
 func (a *app) fail(op, p string, err error) error {
 	var invalid *excalidraw.ValidationError
+	var prop *note.PropertyError
 	switch {
 	case errors.As(err, &invalid):
 		return invalid
+	case errors.As(err, &prop):
+		return prop
 	case errors.Is(err, excalidraw.ErrNoDrawing), errors.Is(err, excalidraw.ErrBrokenDrawing):
 		return fmt.Errorf("%s: %w", p, err)
 	case errors.Is(err, vault.ErrDrawingPath), errors.Is(err, vault.ErrDrawingName):
@@ -444,7 +451,7 @@ func (a *app) list(_ context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.C
 	return nil, out, nil
 }
 
-func (a *app) create(_ context.Context, _ *mcp.CallToolRequest, in createIn) (*mcp.CallToolResult, createOut, error) {
+func (a *app) create(_ context.Context, req *mcp.CallToolRequest, in createIn) (*mcp.CallToolResult, createOut, error) {
 	kind := note.Kind(in.Hindsight)
 	switch kind {
 	case "", note.KindKnowledge, note.KindMemory, note.KindNone:
@@ -460,6 +467,7 @@ func (a *app) create(_ context.Context, _ *mcp.CallToolRequest, in createIn) (*m
 	}
 	rel, hash, err := a.v.Create(a.author, vault.CreateInput{
 		Path: in.Path, Folder: strings.TrimRight(strings.TrimSpace(in.Folder), "/"), Title: in.Title, Body: in.Body, Source: source, Tags: in.Tags, Hindsight: kind,
+		Properties: toProperties(in.Properties, propertyOrder(arguments(req))),
 	}, a.now())
 	if err != nil {
 		if errors.Is(err, vault.ErrExists) && in.Path == "" {
@@ -513,12 +521,20 @@ func embedLink(rel string) string {
 	return "![[" + strings.TrimSuffix(path.Base(rel), ".excalidraw.md") + ".excalidraw]]"
 }
 
-func (a *app) update(_ context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, updateOut, error) {
-	hash, err := a.v.Update(a.author, in.Path, in.ExpectedHash, in.Body, in.Append, nil, a.now())
+func (a *app) update(_ context.Context, req *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, updateOut, error) {
+	hash, err := a.v.Update(a.author, in.Path, in.ExpectedHash, in.Body, in.Append, toProperties(in.Properties, propertyOrder(arguments(req))), a.now())
 	if err != nil {
 		return nil, updateOut{}, a.fail("update_note", in.Path, err)
 	}
 	return nil, updateOut{Hash: hash}, nil
+}
+
+// arguments is a call's raw arguments, or nil without a request.
+func arguments(req *mcp.CallToolRequest) json.RawMessage {
+	if req == nil || req.Params == nil {
+		return nil
+	}
+	return req.Params.Arguments
 }
 
 func (a *app) updateDrawing(_ context.Context, _ *mcp.CallToolRequest, in updateDrawingIn) (*mcp.CallToolResult, drawingUpdateOut, error) {

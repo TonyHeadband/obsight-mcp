@@ -79,6 +79,17 @@ func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any)
 	return res
 }
 
+// callRaw sends the arguments as written, so a test can choose the order of
+// an object's keys: a map is marshalled sorted.
+func callRaw(t *testing.T, cs *mcp.ClientSession, name string, args json.RawMessage) *mcp.CallToolResult {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: protocol error: %v", name, err)
+	}
+	return res
+}
+
 func text(r *mcp.CallToolResult) string {
 	var b strings.Builder
 	for _, c := range r.Content {
@@ -338,7 +349,7 @@ func TestServerInstructions(t *testing.T) {
 	cs := setup(t, indexed).connect(t, "tok-hermes")
 	ins := cs.InitializeResult().Instructions
 	for _, want := range []string{
-		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete", "only when its author is an agent",
+		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete", "only when its author is an agent", "properties",
 		"Without a folder or path the call fails", "Memory/ → memory", "Private/ → none", "search",
 		"lends a note by setting its author to an agent name", "tell the owner to set the author back",
 		"Agents on this server: claude-code, hermes",
@@ -383,8 +394,8 @@ func TestToolDescriptionsCarryRules(t *testing.T) {
 	checks := map[string][]string{
 		"search":         {"before answering"},
 		"read_note":      {"hash", "drawing"},
-		"create_note":    {"folder", "never overwrites"},
-		"update_note":    {"read_note", "expected_hash", "an agent wrote"},
+		"create_note":    {"folder", "never overwrites", "properties"},
+		"update_note":    {"read_note", "expected_hash", "an agent wrote", "properties"},
 		"move_note":      {"read_note", "expected_hash", "an agent wrote"},
 		"create_drawing": {"folder", "never overwrites", "positions"},
 		"update_drawing": {"read_note", "expected_hash", "send only what changes"},
@@ -618,5 +629,127 @@ func TestCreateDrawingExists(t *testing.T) {
 	res := call(t, cs, "create_drawing", args)
 	if !res.IsError || !strings.Contains(text(res), "a drawing already exists at Excalidraw/flow.excalidraw.md") {
 		t.Fatalf("got %v %q", res.IsError, text(res))
+	}
+}
+
+func TestPropertiesAdvertisedAsObject(t *testing.T) {
+	cs := setup(t).connect(t, "tok-hermes")
+	tools, _ := cs.ListTools(context.Background(), nil)
+	for _, tl := range tools.Tools {
+		if tl.Name != "create_note" && tl.Name != "update_note" {
+			continue
+		}
+		p := tl.InputSchema.(map[string]any)["properties"].(map[string]any)["properties"].(map[string]any)
+		if p["type"] != "object" {
+			t.Errorf("%s: properties schema = %v", tl.Name, p)
+		}
+	}
+}
+
+// The Properties panel lists keys in the file's order, so the server keeps the
+// order the caller wrote rather than a map's.
+func TestCreateNoteWithPropertiesKeepsCallerOrder(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	args := json.RawMessage(`{"title":"Edge","body":"b","folder":"Inbox","tags":["t"],"properties":{"type":"service","exposure":"public-edge","urls":["a","b"],"port":8080,"tls":true,"version":"1.2"}}`)
+	structured(t, callRaw(t, cs, "create_note", args))
+	raw, _ := os.ReadFile(filepath.Join(e.root, "Inbox", "edge.md"))
+	want := "tags:\n  - t\ntype: service\nexposure: public-edge\nurls:\n  - a\n  - b\nport: 8080\ntls: true\nversion: \"1.2\"\n---\n# Edge\n\nb\n"
+	if !strings.HasSuffix(string(raw), want) {
+		t.Fatalf("got %q", raw)
+	}
+}
+
+func TestUpdateNoteProperties(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	path := filepath.Join(e.root, "n.md")
+	if err := os.WriteFile(path, []byte("---\nauthor: hermes\ncreated: x\nupdated: x\ntags: []\ntype: old\nkeep: 1\n---\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Omitted: untouched.
+	h := structured(t, call(t, cs, "read_note", map[string]any{"path": "n.md"}))["hash"].(string)
+	structured(t, call(t, cs, "update_note", map[string]any{"path": "n.md", "expected_hash": h, "body": "b"}))
+	if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), "type: old\nkeep: 1\n") {
+		t.Fatalf("omitted:\n%s", raw)
+	}
+	// Replace: unnamed keys go.
+	h = structured(t, call(t, cs, "read_note", map[string]any{"path": "n.md"}))["hash"].(string)
+	structured(t, call(t, cs, "update_note", map[string]any{"path": "n.md", "expected_hash": h, "body": "b", "properties": map[string]any{"type": "service"}}))
+	if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), "type: service\n") || strings.Contains(string(raw), "keep") {
+		t.Fatalf("replace:\n%s", raw)
+	}
+	// Empty: cleared.
+	h = structured(t, call(t, cs, "read_note", map[string]any{"path": "n.md"}))["hash"].(string)
+	structured(t, call(t, cs, "update_note", map[string]any{"path": "n.md", "expected_hash": h, "body": "b", "properties": map[string]any{}}))
+	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "type") {
+		t.Fatalf("clear:\n%s", raw)
+	}
+	// Append: merged.
+	h = structured(t, call(t, cs, "read_note", map[string]any{"path": "n.md"}))["hash"].(string)
+	structured(t, call(t, cs, "update_note", map[string]any{"path": "n.md", "expected_hash": h, "body": "more", "append": true, "properties": map[string]any{"tls": true}}))
+	if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), "tls: true\n") || !strings.HasSuffix(string(raw), "---\nb\nmore") {
+		t.Fatalf("merge:\n%s", raw)
+	}
+}
+
+func TestPropertyRefusalsAreToolErrors(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	cases := []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"properties": map[string]any{"tags": "x"}}, `properties cannot set "tags": the server owns author, created, updated, source, tags and hindsight (tags go in the tags argument)`},
+		{map[string]any{"properties": map[string]any{"o": map[string]any{"k": 1}}}, `properties cannot set "o": a property is a string, a number, a boolean or a list of strings, not an object`},
+		{map[string]any{"properties": map[string]any{"l": []any{"a", 1}}}, `properties cannot set "l": a list of strings, not a list with a number`},
+		{map[string]any{"properties": map[string]any{"n": nil}}, `properties cannot set "n": a property is a string, a number, a boolean or a list of strings, not null`},
+	}
+	for _, c := range cases {
+		args := map[string]any{"title": "T", "body": "b", "folder": "Inbox"}
+		for k, v := range c.args {
+			args[k] = v
+		}
+		res := call(t, cs, "create_note", args)
+		if !res.IsError || !strings.Contains(text(res), c.want) || strings.Contains(text(res), "internal error") {
+			t.Errorf("%v: got %v %q", c.args, res.IsError, text(res))
+		}
+	}
+	if entries, _ := os.ReadDir(e.root); len(entries) != 0 {
+		t.Errorf("files written: %v", entries)
+	}
+}
+
+func TestPropertyRefusalOnUpdateWritesNothing(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	path := filepath.Join(e.root, "n.md")
+	if err := os.WriteFile(path, []byte("---\nauthor: hermes\ntags: []\n---\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := structured(t, call(t, cs, "read_note", map[string]any{"path": "n.md"}))["hash"].(string)
+	res := call(t, cs, "update_note", map[string]any{"path": "n.md", "expected_hash": h, "body": "x", "properties": map[string]any{"author": "me"}})
+	if !res.IsError || !strings.Contains(text(res), `properties cannot set "author"`) {
+		t.Fatalf("got %v %q", res.IsError, text(res))
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != "---\nauthor: hermes\ntags: []\n---\nb\n" {
+		t.Fatalf("changed:\n%s", raw)
+	}
+}
+
+func TestPropertyOrderFallsBackToSorted(t *testing.T) {
+	got := toProperties(map[string]any{"b": 1.0, "a": 2.0}, nil)
+	if len(got) != 2 || got[0].Key != "a" || got[1].Key != "b" {
+		t.Fatalf("got %v", got)
+	}
+	order := propertyOrder(json.RawMessage(`{"path":"n","properties":{"z":1,"a":{"x":1},"b":[1,2]}}`))
+	if len(order) != 3 || order[0] != "z" || order[1] != "a" || order[2] != "b" {
+		t.Fatalf("order = %v", order)
+	}
+	if order := propertyOrder(json.RawMessage(`{"body":"properties","tags":["properties"]}`)); order != nil {
+		t.Fatalf("a value named properties: %v", order)
+	}
+	if order := propertyOrder(json.RawMessage(`{"properties":{}}`)); len(order) != 0 {
+		t.Fatalf("empty: %v", order)
 	}
 }
