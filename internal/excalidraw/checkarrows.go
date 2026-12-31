@@ -63,7 +63,10 @@ func (c *checker) checkThroughShapes(conn connector) {
 			continue // the shape an end is bound to is arrow_inside_bound_shape's
 		}
 		shapeBox := c.boxes[id]
-		if _, meet := intersectBoxes(conn.connBox, shapeBox); !meet {
+		// The pre-filter meets the turned cover: the exact turns insideShape
+		// judges come after the box passes.
+		angle, _ := shape.number("angle")
+		if _, meet := intersectBoxes(conn.connBox, coverBox(shapeBox, angle)); !meet {
 			continue
 		}
 		if insideShape(shape, conn.start, 0, shapeBox) || insideShape(shape, conn.end, 0, shapeBox) {

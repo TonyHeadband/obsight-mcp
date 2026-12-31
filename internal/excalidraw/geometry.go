@@ -150,6 +150,20 @@ func unrotate(shape Raw, p Point, shapeBox box) Point {
 	return Point{X: cx + dx*cos - dy*sin, Y: cy + dx*sin + dy*cos}
 }
 
+// coverBox is the box that covers b turned about its centre by angle: a long
+// shape rotated reaches past its stored box, and a cheap test of meeting is
+// by the cover, the exact turns coming after. An angle of none leaves b.
+func coverBox(b box, angle float64) box {
+	if angle == 0 {
+		return b
+	}
+	cx, cy := (b.x1+b.x2)/2, (b.y1+b.y2)/2
+	hw, hh := (b.x2-b.x1)/2, (b.y2-b.y1)/2
+	cos, sin := math.Abs(math.Cos(angle)), math.Abs(math.Sin(angle))
+	w, h := hw*cos+hh*sin, hw*sin+hh*cos
+	return box{cx - w, cy - h, cx + w, cy + h}
+}
+
 // insideShape reports whether p lies inside the shape, at least inset pixels
 // from its outline: a diamond by |dx|+|dy| < 1, the largest rhombus the box
 // holds; an ellipse by dx²+dy² < 1, the largest ellipse the box holds;

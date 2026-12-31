@@ -1,6 +1,7 @@
 package excalidraw
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,20 @@ func TestCheckArrows(t *testing.T) {
 	wide := mustBuild(t, []Element{{ID: "a", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0)}, {ID: "b", Type: "rectangle", X: ptr(2000.0), Y: ptr(0.0)}}, Options{})
 	if codes := issueCodes(Check(wide)); !slices.Contains(codes, "diagram_aspect") {
 		t.Errorf("2000 px wide, 100 tall: %v", codes)
+	}
+}
+
+func TestCheckRotatedShape(t *testing.T) {
+	// A long rectangle turned 90° about its centre reaches past its stored
+	// box: an arrow through the turned part is still arrow_through_shape. The
+	// arrow runs above the stored box, through where the slab now stands.
+	env := mustBuild(t, []Element{
+		{ID: "slab", Type: "rectangle", X: ptr(0.0), Y: ptr(0.0), Width: ptr(200.0), Height: ptr(40.0)},
+		{Type: "arrow", FromPoint: &Point{-50, -40}, ToPoint: &Point{250, -40}},
+	}, Options{})
+	byID(env, "slab")["angle"] = math.Pi / 2
+	if codes := issueCodes(Check(env)); !slices.Contains(codes, "arrow_through_shape") {
+		t.Errorf("an arrow through the turned slab: %v", codes)
 	}
 }
 
