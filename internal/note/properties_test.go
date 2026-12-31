@@ -103,3 +103,32 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// A comment a person left on a property survives an update that sends the
+// property again; only a property the update does not name goes.
+func TestSetPropertiesReplaceKeepsCommentsOnSurvivingKeys(t *testing.T) {
+	n := Parse([]byte("---\nauthor: hermes\ntags: []\n# why: reviewed by alice\ntype: old # inline\nkeep: 1\n---\nbody\n"))
+	n.SetProperties(Properties{{"type", "service"}}, false)
+	want := "---\nauthor: hermes\ntags: []\n# why: reviewed by alice\ntype: service # inline\n---\nbody\n"
+	if got := string(n.Render()); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+// A whole number is written as the integer the caller sent: yaml formats a
+// float64 with %g, which turns 1048576 into 1.048576e+06.
+func TestSetPropertiesWritesWholeNumbersAsIntegers(t *testing.T) {
+	n := Parse([]byte("---\nauthor: hermes\n---\n"))
+	n.SetProperties(Properties{{"big", float64(1048576)}, {"half", 0.5}, {"huge", 1e21}, {"neg", float64(-42)}}, false)
+	want := "---\nauthor: hermes\nbig: 1048576\nhalf: 0.5\nhuge: 1e+21\nneg: -42\n---\n"
+	if got := string(n.Render()); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestValidateRefusesAKeyWithAControlCharacter(t *testing.T) {
+	var pe *PropertyError
+	if err := (Properties{{"a\nb", "x"}}).Validate(); !errors.As(err, &pe) || pe.Key != "a\nb" || !strings.Contains(pe.Reason, "control character") {
+		t.Fatalf("got %v", err)
+	}
+}

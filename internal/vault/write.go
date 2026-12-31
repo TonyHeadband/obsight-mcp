@@ -174,10 +174,10 @@ func (v *Vault) owned(author, rel, expectedHash string) (abs string, raw []byte,
 }
 
 // Update changes a note the caller wrote. With appendOnly, text is added after
-// the existing bytes and nothing before it, front matter included, is touched.
-// Otherwise the body is replaced and only `updated` changes in the front matter.
-// Properties are written after `updated`: nil leaves them as they are, and
-// otherwise they replace the note's own, or merge into them under appendOnly.
+// the existing bytes and the body before it stays; otherwise the body is
+// replaced. In the front matter `updated` is set, and properties are written
+// after it when props is not nil: they replace the note's own, or merge into
+// them under appendOnly.
 func (v *Vault) Update(author, rel, expectedHash, body string, appendOnly bool, props note.Properties, now time.Time) (string, error) {
 	if IsDrawing(rel) {
 		return "", ErrDrawingPath

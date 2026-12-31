@@ -742,6 +742,10 @@ func TestPropertyOrderFallsBackToSorted(t *testing.T) {
 	if len(got) != 2 || got[0].Key != "a" || got[1].Key != "b" {
 		t.Fatalf("got %v", got)
 	}
+	// An order that names a key the object does not have is not the object's.
+	if got := toProperties(map[string]any{"a": 2.0}, []string{"b"}); len(got) != 1 || got[0].Key != "a" || got[0].Value != 2.0 {
+		t.Fatalf("got %v", got)
+	}
 	order := propertyOrder(json.RawMessage(`{"path":"n","properties":{"z":1,"a":{"x":1},"b":[1,2]}}`))
 	if len(order) != 3 || order[0] != "z" || order[1] != "a" || order[2] != "b" {
 		t.Fatalf("order = %v", order)

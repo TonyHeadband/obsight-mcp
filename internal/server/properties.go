@@ -10,13 +10,14 @@ import (
 
 // toProperties turns the decoded properties object into pairs in the client's
 // order, which is the order Obsidian's Properties panel lists them in. A
-// decoded map has no order; when the raw arguments do not give one, the keys
-// are sorted. A nil map is nil: no properties were given.
+// decoded map has no order; when the raw arguments do not give one that
+// matches the object, the keys are sorted. A nil map is nil: no properties
+// were given.
 func toProperties(m map[string]any, order []string) note.Properties {
 	if m == nil {
 		return nil
 	}
-	if len(order) != len(m) {
+	if !covers(order, m) {
 		order = make([]string, 0, len(m))
 		for k := range m {
 			order = append(order, k)
@@ -28,6 +29,19 @@ func toProperties(m map[string]any, order []string) note.Properties {
 		out = append(out, note.Property{Key: k, Value: m[k]})
 	}
 	return out
+}
+
+// covers reports whether order is the object's keys, each one, once.
+func covers(order []string, m map[string]any) bool {
+	if len(order) != len(m) {
+		return false
+	}
+	for _, k := range order {
+		if _, ok := m[k]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // propertyOrder lists the keys of the properties object in the arguments as

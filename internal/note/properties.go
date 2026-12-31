@@ -2,6 +2,9 @@ package note
 
 import (
 	"fmt"
+	"math"
+	"strings"
+	"unicode"
 )
 
 // reserved are the front matter keys the server owns: a property cannot set
@@ -39,6 +42,8 @@ func (p Properties) Validate() error {
 		switch {
 		case kv.Key == "":
 			return &PropertyError{Reason: "a property key is not empty"}
+		case strings.ContainsFunc(kv.Key, unicode.IsControl):
+			return &PropertyError{Key: kv.Key, Reason: "a property key has a control character"}
 		case Reserved(kv.Key):
 			return &PropertyError{Key: kv.Key, Reason: "the server owns author, created, updated, source, tags and hindsight (tags go in the tags argument)"}
 		}
@@ -100,10 +105,10 @@ func (n *Note) Delete(key string) {
 	}
 }
 
-// SetProperties writes props after the reserved keys. With merge, a key the
-// front matter already has keeps its place and a new one goes last; without,
-// every key that is not reserved is removed first, so props is the whole set
-// in the order given.
+// SetProperties writes props after the reserved keys. A key the front matter
+// already has keeps its place and its comments; a new one goes last. Without
+// merge, every key that is not reserved and not in props is removed first, so
+// props is the whole set; with it, the keys props does not name stay.
 func (n *Note) SetProperties(props Properties, merge bool) {
 	if !n.FrontMatterOK {
 		return
@@ -111,7 +116,7 @@ func (n *Note) SetProperties(props Properties, merge bool) {
 	if !merge {
 		var gone []string
 		for i := 0; i+1 < len(n.fm.Content); i += 2 {
-			if k := n.fm.Content[i].Value; !Reserved(k) {
+			if k := n.fm.Content[i].Value; !Reserved(k) && !props.has(k) {
 				gone = append(gone, k)
 			}
 		}
@@ -120,6 +125,26 @@ func (n *Note) SetProperties(props Properties, merge bool) {
 		}
 	}
 	for _, p := range props {
-		n.Set(p.Key, p.Value)
+		n.Set(p.Key, wholeNumber(p.Value))
 	}
+}
+
+func (p Properties) has(key string) bool {
+	for _, kv := range p {
+		if kv.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// wholeNumber writes a float that is a whole number as an integer: yaml
+// formats floats with %g, which turns 1048576 into 1.048576e+06. Beyond the
+// range an integer type holds exactly, the float stays as it is.
+func wholeNumber(v any) any {
+	f, ok := v.(float64)
+	if !ok || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
+		return v
+	}
+	return int64(f)
 }

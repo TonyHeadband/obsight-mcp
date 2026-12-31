@@ -92,11 +92,15 @@ in the order the caller wrote them. An empty object adds nothing.
 
 The six reserved keys (`author`, `created`, `updated`, `source`, `tags`, `hindsight`) are refused by
 name; `tags` goes in the `tags` argument. Any other key is allowed, including Obsidian's own
-`aliases` and `cssclasses`. An empty key is refused.
+`aliases` and `cssclasses`. An empty key, or one with a control character, is refused.
 
 A value is a string, a number, a boolean or a list of strings. Anything else is refused, naming the
 key and what it got: an object, null, a list with a non-string in it. A refusal is a tool error and
 nothing is written.
+
+In both modes a key the note already has keeps its place and its comments, and a new key goes last;
+a person's comment on a property survives an update that sends the property again. Replace and
+merge differ only in what happens to a key the object does not name.
 
 `read_note` is unchanged.
 
@@ -128,7 +132,8 @@ version: "1.2"
   used to re-indent.
 - A string is quoted only when a plain scalar would read as another type (`"1.2"`, `"2026-01-02"`,
   `"true"`) or would not be a scalar (`'a: b'`, `'#tag'`); a multi-line string is a literal block.
-- A number is a YAML number (`8080`, `0.5`).
+- A number is a YAML number (`8080`, `0.5`). A whole number is written as an integer even though it
+  arrives as a float, which yaml would render `1048576` as `1.048576e+06`.
 - Round trip: the encoder's output is its own fixed point. `create_note` with properties, then
   `update_note` sending the same properties, changes only `updated`: the bytes are those of an
   update that sent no properties at all.

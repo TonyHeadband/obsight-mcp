@@ -69,9 +69,16 @@ order from the raw arguments, since a decoded map has none.
   - `func (p Properties) Validate() error`: a `*PropertyError` for a reserved or empty key, or a
     value that is not a string, float64, bool or a list of strings; else nil.
   - `func (n *Note) Delete(key string)`: removes key, a no-op when absent.
-  - `func (n *Note) SetProperties(props Properties, merge bool)`.
+  - `func (n *Note) SetProperties(props Properties, merge bool)`: a key the note already has keeps
+    its place and its comments and a new one goes last; without `merge`, every key that is neither
+    reserved nor in `props` is removed first. A whole `float64` is written as an integer.
   - `func Marshal(v any) ([]byte, error)`: YAML at the indent `Render` uses; `Render` calls the
     same encoder.
+
+  After review, Task 1 also carries `TestSetPropertiesReplaceKeepsCommentsOnSurvivingKeys`,
+  `TestSetPropertiesWritesWholeNumbersAsIntegers` and `TestValidateRefusesAKeyWithAControlCharacter`:
+  the first build deleted every property before re-adding the ones sent, which dropped a person's
+  comment on a property, and yaml's `%g` turned `1048576` into `1.048576e+06`.
 
 - [ ] **Step 1: Write the failing tests** in `properties_test.go`:
 

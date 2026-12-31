@@ -119,7 +119,8 @@ plain one would read as another type (`"1.2"`, `"2026-01-02"`); a date is theref
 which Dataview's `date()` parses. A note's front matter is a fixed point of its updates: an
 `update_note` that sends the properties a note already has changes only `updated`. On `update_note`,
 omitted `properties` leaves the note's as they are; without `append` they replace the note's
-properties (an empty object clears them); with `append` they merge into them.
+properties (an empty object clears them); with `append` they merge into them. In both, a key the note
+already has keeps its place and its comments, and a new key goes last.
 
 ## Drawings
 

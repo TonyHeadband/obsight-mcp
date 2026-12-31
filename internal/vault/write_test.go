@@ -492,7 +492,7 @@ func TestCreateWithProperties(t *testing.T) {
 // already has writes the bytes an update that sent none would.
 func TestCreateThenUpdateIsByteStable(t *testing.T) {
 	v := testVault(t)
-	props := props("type", "service", "urls", []any{"a", "b"}, "version", "1.2", "text", "a\nb")
+	props := props("type", "service", "urls", []any{"a", "b"}, "version", "1.2", "text", "a\nb", "big", float64(1048576))
 	rel, _, err := v.Create("hermes", CreateInput{Path: "n.md", Body: "b", Tags: []string{"t"}, Properties: props}, testNow)
 	if err != nil {
 		t.Fatal(err)
