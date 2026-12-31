@@ -86,6 +86,41 @@ tags: []
 Unknown keys are kept, in order. Bytes the server doesn't own (line endings, BOM, trailing newline) are
 left alone on `update_note` and `move_note`.
 
+### Properties
+
+Agents set structured fields as front matter through the `properties` argument of `create_note` and
+`update_note`, so Obsidian shows them in its Properties panel and Dataview and Bases can filter on them
+(`WHERE type = "service"`), where inline `key:: value` fields in the body stay plain text. The keys are
+written after the server's own, in the order the agent sends them, which is the order the panel lists
+them in. Each value is a string, a number, a boolean or a list of strings; anything else, and a
+reserved key, is refused and nothing is written.
+
+```yaml
+---
+author: claude-code
+created: 2026-12-31T10:30:00Z
+updated: 2026-12-31T10:30:00Z
+source: mcp
+tags:
+  - atlas
+type: service
+exposure: public-edge
+urls:
+  - https://a.example
+  - https://b.example
+port: 443
+tls: true
+version: "1.2"
+---
+```
+
+Lists are block sequences at two spaces, as Obsidian writes them, and a string is quoted only when a
+plain one would read as another type (`"1.2"`, `"2026-01-02"`); a date is therefore a text property,
+which Dataview's `date()` parses. A note's front matter is a fixed point of its updates: an
+`update_note` that sends the properties a note already has changes only `updated`. On `update_note`,
+omitted `properties` leaves the note's as they are; without `append` they replace the note's
+properties (an empty object clears them); with `append` they merge into them.
+
 ## Drawings
 
 A drawing is a `*.excalidraw.md` note written by the Obsidian Excalidraw plugin. Agents create and
@@ -151,8 +186,8 @@ than 3:1 and at least 1600 px). `create_drawing` and `update_drawing` return the
 | `search` | `query`, `in?` (`knowledge`, `memory` or `both`), `tags?`, `author?`, `limit?` | Searches Hindsight when configured, else plain text over the vault. |
 | `read_note` | `path` | Returns the full text with front matter, the `hash`, and the author. On a drawing (`.excalidraw.md`), `content` is its elements as JSON. |
 | `list_notes` | `folder?` | Lists paths, titles, authors, updated times and `kind` (`note` or `drawing`). |
-| `create_note` | `title`, `body`, `folder` or `path` (one is required), `tags?`, `hindsight?`, `source?` | Creates a note authored by the calling agent. With `folder`, the file name is a slug of the title; `path` sets it exactly. Passing both is refused, and so is passing neither. |
-| `update_note` | `path`, `expected_hash`, `body`, `append?` | Replaces or appends to a note an agent wrote. |
+| `create_note` | `title`, `body`, `folder` or `path` (one is required), `tags?`, `hindsight?`, `source?`, `properties?` | Creates a note authored by the calling agent. With `folder`, the file name is a slug of the title; `path` sets it exactly. Passing both is refused, and so is passing neither. `properties` are front matter fields, each a string, a number, a boolean or a list of strings. |
+| `update_note` | `path`, `expected_hash`, `body`, `append?`, `properties?` | Replaces or appends to a note an agent wrote. `properties` sets its front matter fields: omitted leaves them as they are, without `append` they replace the note's (an empty object clears them), with `append` they merge into them. |
 | `move_note` | `from`, `to`, `expected_hash` | Moves or renames a note an agent wrote. |
 | `create_drawing` | `folder` or `path` (one is required), `title?`, `direction?`, `elements?`, `tags?`, `hindsight?`, `source?` | Creates a drawing the user opens in Obsidian. New elements without `x` and `y` are laid out following the arrows. Returns `path`, `hash`, the `embed` link and `issues`. |
 | `update_drawing` | `path`, `expected_hash`, `elements` (required: in replace mode an omitted list would remove every element of the drawing), `direction?`, `append?` | Changes a drawing an agent wrote. An element's `id` changes that element, any other id adds one; without `append`, elements not sent back are removed. Returns `hash` and `issues`. |

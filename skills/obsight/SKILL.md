@@ -45,6 +45,26 @@ down, `search` first:
   - Leave it out otherwise.
 - Set `source` to where it came from (`telegram`, `chat`, `email`...).
 
+## Properties
+
+For structured fields (type, status, urls...), pass `properties` rather than inline `key:: value` fields in
+the body. Obsidian shows properties in its Properties panel and Dataview and Bases can filter on them;
+inline fields render as plain text. The keys go into the front matter in the order you write them, which
+is the order the panel lists them in, after the server's own keys.
+
+```json
+{"title": "Edge proxy", "body": "Terminates TLS for...", "folder": "Infra/Services", "properties": {"type": "service", "exposure": "public-edge", "urls": ["https://a.example", "https://b.example"], "port": 443, "tls": true}}
+```
+
+- Each value is a string, a number, a boolean or a list of strings. Anything else is refused, and
+  nothing is written.
+- `author`, `created`, `updated`, `source`, `tags` and `hindsight` are the server's; tags go in `tags`.
+- A string that looks like another type is quoted so it stays a string (`version: "1.2"`,
+  `date: "2026-01-02"`): Obsidian shows a date as text, and Dataview's `date()` parses it.
+- On `update_note`: omitted `properties` leaves the note's as they are; without `append` they replace
+  the note's properties, so send the ones you keep (an empty object clears them); with `append` they
+  merge into them.
+
 ## Change agent-owned notes
 
 - Edit or move a note only when its author is an agent. Notes written by people are read-only to you:
