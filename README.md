@@ -1,9 +1,11 @@
 # obsight-mcp
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/tonyheadband-obsight-mcp-uya2x4?v=ab467a1692e0a718ef074e86a229bf2d)](https://m8ven.ai/mcp/tonyheadband-obsight-mcp-uya2x4?s=readme)
+
 An MCP server that lets people and AI agents share one Obsidian-compatible Markdown vault, with
 [Hindsight](https://github.com/vectorize-io/hindsight) as its search and memory.
 
-> Status: v0.1. See the [design](docs/specs/2026-12-08-obsight-mcp-design.md) for the reasoning.
+> Status: v0.4. See the [design](docs/specs/2026-12-08-obsight-mcp-design.md) for the reasoning.
 
 ## Why
 
