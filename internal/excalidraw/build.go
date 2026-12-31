@@ -211,7 +211,9 @@ func (b *builder) checkWords(in []Element) error {
 		for _, para := range strings.Split(text, "\n") {
 			for _, word := range strings.Split(para, " ") {
 				if word != "" && TextWidth(word, size) > maxWidth {
-					return &ValidationError{Msg: fmt.Sprintf("text %q does not fit width %.0f without breaking a word; widen the shape or shorten the text", text, *width)}
+					// The width named is the one measured, the text area a
+					// shape keeps off its edges, not the box itself.
+					return &ValidationError{Msg: fmt.Sprintf("text %q does not fit width %.0f without breaking a word; widen the shape or shorten the text", text, maxWidth)}
 				}
 			}
 		}
