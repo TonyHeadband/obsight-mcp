@@ -62,8 +62,9 @@ down, `search` first:
 ## Draw
 
 When the user asks for a diagram — a flowchart, a plan, how something fits together — draw it with
-`create_drawing`. A drawing is a note like any other, and `![[name.excalidraw]]` embeds it in a
-note; the user opens it in Obsidian.
+`create_drawing`. A drawing is a Markdown file with the plugin's sections, served under the notes'
+rules: you read and own it as you do a note, and `![[name.excalidraw]]` embeds it in a note; the
+user opens it in Obsidian.
 
 ```json
 {"title": "Flow", "folder": "Excalidraw", "direction": "down", "elements": [
@@ -99,7 +100,8 @@ order: zone rectangles, shapes with text, arrows (by id), annotations.
 To change a drawing, read it first: `read_note` returns its elements in the same vocabulary. Call
 `update_drawing` with the `expected_hash` you read and send only what changes — an element's `id`
 keeps everything you do not mention — and send back the elements you want to keep unless `append`
-is true.
+is true. The name you gave a text element when you created the drawing is not the id `read_note`
+reports back: the plugin requires 8-character text ids.
 
 ## Sync conflicts
 

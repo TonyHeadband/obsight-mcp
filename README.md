@@ -127,7 +127,7 @@ suggested fix. Errors: `text_overflow` (a label outside its shape), `word_break`
 mid-way), `arrow_through_shape` and `arrow_inside_bound_shape`. Warnings: `arrow_detour`,
 `unbound_arrow_end`, `arrow_overlap`, `arrow_crossing`, `label_overlap`, `shape_overlap`,
 `text_overlap`, `line_through_text`, `tight_text`, and `diagram_aspect` (a diagram wider or taller
-than 3:1). `create_drawing` and `update_drawing` return the issues of the scene they wrote;
+than 3:1 and at least 1600 px). `create_drawing` and `update_drawing` return the issues of the scene they wrote;
 `check_drawing` reports a stored drawing's. An agent fixes every error before it finishes.
 
 ## Ownership rules
@@ -154,8 +154,8 @@ than 3:1). `create_drawing` and `update_drawing` return the issues of the scene 
 | `create_note` | `title`, `body`, `folder` or `path` (one is required), `tags?`, `hindsight?`, `source?` | Creates a note authored by the calling agent. With `folder`, the file name is a slug of the title; `path` sets it exactly. Passing both is refused, and so is passing neither. |
 | `update_note` | `path`, `expected_hash`, `body`, `append?` | Replaces or appends to a note an agent wrote. |
 | `move_note` | `from`, `to`, `expected_hash` | Moves or renames a note an agent wrote. |
-| `create_drawing` | `folder` or `path` (one is required), `title?`, `direction?`, `elements`, `tags?`, `hindsight?`, `source?` | Creates a drawing the user opens in Obsidian. New elements without `x` and `y` are laid out following the arrows. Returns `path`, `hash`, the `embed` link and `issues`. |
-| `update_drawing` | `path`, `expected_hash`, `elements`, `direction?`, `append?` | Changes a drawing an agent wrote. An element's `id` changes that element, any other id adds one; without `append`, elements not sent back are removed. Returns `hash` and `issues`. |
+| `create_drawing` | `folder` or `path` (one is required), `title?`, `direction?`, `elements?`, `tags?`, `hindsight?`, `source?` | Creates a drawing the user opens in Obsidian. New elements without `x` and `y` are laid out following the arrows. Returns `path`, `hash`, the `embed` link and `issues`. |
+| `update_drawing` | `path`, `expected_hash`, `elements` (required: in replace mode an omitted list would remove every element of the drawing), `direction?`, `append?` | Changes a drawing an agent wrote. An element's `id` changes that element, any other id adds one; without `append`, elements not sent back are removed. Returns `hash` and `issues`. |
 | `check_drawing` | `path` | Reports a stored drawing's layout `issues`. |
 | `list_conflicts` | none | Lists sync conflict copies (`*.sync-conflict-*`) and the note each belongs to. |
 
