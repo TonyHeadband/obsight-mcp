@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/TonyHeadband/obsight-mcp/internal/config"
+	"github.com/TonyHeadband/obsight-mcp/internal/excalidraw"
 	"github.com/TonyHeadband/obsight-mcp/internal/note"
 	"github.com/TonyHeadband/obsight-mcp/internal/search"
 	"github.com/TonyHeadband/obsight-mcp/internal/vault"
@@ -156,7 +158,7 @@ func TestToolList(t *testing.T) {
 		got = append(got, tl.Name)
 	}
 	sort.Strings(got)
-	want := []string{"create_note", "list_conflicts", "list_notes", "move_note", "read_note", "search", "update_note"}
+	want := []string{"check_drawing", "create_drawing", "create_note", "list_conflicts", "list_notes", "move_note", "read_note", "search", "update_drawing", "update_note"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
@@ -451,5 +453,131 @@ func TestCreateWithoutFolderRefused(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(e.root); len(entries) != 0 {
 		t.Errorf("files written: %v", entries)
+	}
+}
+
+func drawingArgs() map[string]any {
+	return map[string]any{"title": "Flow", "folder": "Excalidraw", "direction": "down", "elements": []any{
+		map[string]any{"id": "start", "type": "ellipse", "text": "Start"},
+		map[string]any{"id": "work", "type": "rectangle", "text": "Do the work"},
+		map[string]any{"type": "arrow", "from": "start", "to": "work", "text": "go"},
+	}}
+}
+
+func TestCreateDrawing(t *testing.T) {
+	e := setup(t)
+	m := structured(t, call(t, e.connect(t, "tok-hermes"), "create_drawing", drawingArgs()))
+	if m["path"] != "Excalidraw/flow.excalidraw.md" || m["embed"] != "![[flow.excalidraw]]" || m["hash"] == "" {
+		t.Fatalf("%v", m)
+	}
+	if issues, ok := m["issues"].([]any); !ok || len(issues) != 0 {
+		t.Fatalf("a clean drawing returns an empty list of issues: %v", m["issues"])
+	}
+	raw, _ := os.ReadFile(filepath.Join(e.root, "Excalidraw", "flow.excalidraw.md"))
+	if !strings.Contains(string(raw), "author: hermes\n") || !strings.Contains(string(raw), "excalidraw-plugin: parsed\n") {
+		t.Fatalf("file:\n%s", raw)
+	}
+}
+
+func TestCheckDrawing(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	structured(t, call(t, cs, "create_drawing", drawingArgs()))
+	m := structured(t, call(t, cs, "check_drawing", map[string]any{"path": "Excalidraw/flow.excalidraw.md"}))
+	if issues, ok := m["issues"].([]any); !ok || len(issues) != 0 {
+		t.Fatalf("%v", m)
+	}
+}
+
+func TestDrawingRoundTrip(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	created := structured(t, call(t, cs, "create_drawing", drawingArgs()))
+	path := created["path"].(string)
+	r := structured(t, call(t, cs, "read_note", map[string]any{"path": path}))
+	var scene struct {
+		Elements []map[string]any `json:"elements"`
+	}
+	if err := json.Unmarshal([]byte(r["content"].(string)), &scene); err != nil || len(scene.Elements) != 3 {
+		t.Fatalf("read_note content: %v %q", err, r["content"])
+	}
+	var start map[string]any
+	for _, el := range scene.Elements {
+		if el["text"] == "Start" {
+			start = el
+		}
+	}
+	if start == nil {
+		t.Fatalf("no Start element in %s", r["content"])
+	}
+	res := call(t, cs, "update_drawing", map[string]any{"path": path, "expected_hash": r["hash"], "elements": []any{
+		map[string]any{"id": start["id"], "type": "ellipse", "text": "Begin"}}})
+	if res.IsError {
+		t.Fatalf("update_drawing: %q", text(res))
+	}
+	r = structured(t, call(t, cs, "read_note", map[string]any{"path": path}))
+	if !strings.Contains(r["content"].(string), `"text":"Begin"`) {
+		t.Errorf("after update: %s", r["content"])
+	}
+	res = call(t, cs, "update_drawing", map[string]any{"path": path, "expected_hash": created["hash"], "elements": []any{}})
+	if !res.IsError || !strings.Contains(text(res), "read_note") {
+		t.Fatalf("stale hash: %v %q", res.IsError, text(res))
+	}
+}
+
+func TestReadNoteOnPluginSavedDrawing(t *testing.T) {
+	e := setup(t)
+	x, y := 0.0, 0.0
+	env, err := excalidraw.Build([]excalidraw.Element{{Type: "rectangle", Text: "Box", X: &x, Y: &y}}, excalidraw.Options{}, excalidraw.NewEnvelope(nil), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := excalidraw.New([]byte("author: claude-code\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n"), env)
+	if err := os.MkdirAll(filepath.Join(e.root, "Excalidraw"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.root, "Excalidraw", "saved.excalidraw.md"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := structured(t, call(t, e.connect(t, "tok-hermes"), "read_note", map[string]any{"path": "Excalidraw/saved.excalidraw.md"}))
+	if r["author"] != "claude-code" || !strings.Contains(r["content"].(string), `"type":"rectangle"`) {
+		t.Fatalf("%v", r)
+	}
+}
+
+func TestDrawingRefusals(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	os.WriteFile(filepath.Join(e.root, "empty.excalidraw.md"), []byte("---\nauthor: hermes\n---\n\n"), 0o644)
+	cases := []struct {
+		name, tool string
+		args       map[string]any
+		want       string
+	}{
+		{"create_note on a drawing", "create_note", map[string]any{"path": "x.excalidraw.md", "title": "T", "body": "junk"}, "this is a drawing; use create_drawing or update_drawing"},
+		{"update_note on a drawing", "update_note", map[string]any{"path": "empty.excalidraw.md", "expected_hash": "x", "body": "junk"}, "this is a drawing; use create_drawing or update_drawing"},
+		{"path not a drawing", "create_drawing", map[string]any{"path": "x.md", "elements": []any{}}, "a drawing's path must end in .excalidraw.md"},
+		{"no folder or path", "create_drawing", map[string]any{"title": "T"}, "choose the folder this drawing belongs to, or an exact path; ask the user when you cannot tell"},
+		{"bad type", "create_drawing", map[string]any{"folder": "Excalidraw", "elements": []any{map[string]any{"type": "blob"}}}, `unknown type "blob"`},
+		{"no section", "read_note", map[string]any{"path": "empty.excalidraw.md"}, "no Excalidraw drawing section"},
+	}
+	for _, c := range cases {
+		res := call(t, cs, c.tool, c.args)
+		if !res.IsError || !strings.Contains(text(res), c.want) || strings.Contains(text(res), "internal error") {
+			t.Errorf("%s: got %v %q", c.name, res.IsError, text(res))
+		}
+	}
+	if entries, _ := os.ReadDir(e.root); len(entries) != 1 { // only empty.excalidraw.md
+		t.Errorf("files written: %v", entries)
+	}
+}
+
+func TestListNotesKind(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "tok-hermes")
+	structured(t, call(t, cs, "create_drawing", drawingArgs()))
+	m := structured(t, call(t, cs, "list_notes", map[string]any{"folder": "Excalidraw"}))
+	if n := m["notes"].([]any)[0].(map[string]any); n["kind"] != "drawing" || n["title"] != "flow" {
+		t.Fatalf("%v", n)
 	}
 }

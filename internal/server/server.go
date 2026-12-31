@@ -6,11 +6,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/TonyHeadband/obsight-mcp/internal/config"
+	"github.com/TonyHeadband/obsight-mcp/internal/excalidraw"
 	"github.com/TonyHeadband/obsight-mcp/internal/note"
 	"github.com/TonyHeadband/obsight-mcp/internal/search"
 	"github.com/TonyHeadband/obsight-mcp/internal/vault"
@@ -144,6 +147,7 @@ type entryOut struct {
 	Path    string `json:"path"`
 	Title   string `json:"title"`
 	Author  string `json:"author"`
+	Kind    string `json:"kind" jsonschema:"note or drawing"`
 	Updated string `json:"updated" jsonschema:"RFC 3339 modification time"`
 }
 
@@ -187,6 +191,47 @@ type moveOut struct {
 	Path string `json:"path"`
 }
 
+type createDrawingIn struct {
+	Folder    string               `json:"folder,omitempty" jsonschema:"vault-relative folder for the drawing, e.g. Excalidraw; the file name is a slug of the title with .excalidraw.md as its ending. Required unless path is given"`
+	Path      string               `json:"path,omitempty" jsonschema:"exact vault-relative .excalidraw.md path, e.g. Excalidraw/flow.excalidraw.md. Required unless folder is given"`
+	Title     string               `json:"title,omitempty" jsonschema:"drawing title; the file name is a slug of it"`
+	Direction string               `json:"direction,omitempty" jsonschema:"layout direction for new elements without a position: right (default) or down"`
+	Elements  []excalidraw.Element `json:"elements,omitempty" jsonschema:"the elements of the drawing"`
+	Tags      []string             `json:"tags,omitempty" jsonschema:"extra tags beside excalidraw"`
+	Hindsight string               `json:"hindsight,omitempty" jsonschema:"knowledge, memory or none; defaults by folder"`
+	Source    string               `json:"source,omitempty" jsonschema:"where the content came from (default mcp)"`
+}
+
+type drawingOut struct {
+	Path   string             `json:"path"`
+	Hash   string             `json:"hash"`
+	Embed  string             `json:"embed" jsonschema:"the ![[name.excalidraw]] link that shows the drawing in a note"`
+	Issues []excalidraw.Issue `json:"issues" jsonschema:"layout issues of the scene written; fix every error"`
+}
+
+type updateDrawingIn struct {
+	Path         string               `json:"path" jsonschema:"vault-relative path of the drawing"`
+	ExpectedHash string               `json:"expected_hash" jsonschema:"the hash from read_note"`
+	Elements     []excalidraw.Element `json:"elements" jsonschema:"the elements to keep and to change: the id of a stored element changes it, any other id adds one; send back every element you want to keep unless append is true"`
+	Direction    string               `json:"direction,omitempty" jsonschema:"layout direction for new elements without a position: right (default) or down"`
+	Append       bool                 `json:"append,omitempty" jsonschema:"keep the stored elements you do not send instead of removing them"`
+}
+
+// drawingUpdateOut is update_drawing's output: updateOut with the issues of
+// the scene written.
+type drawingUpdateOut struct {
+	updateOut
+	Issues []excalidraw.Issue `json:"issues"`
+}
+
+type drawingIn struct {
+	Path string `json:"path" jsonschema:"vault-relative path of the drawing"`
+}
+
+type issuesOut struct {
+	Issues []excalidraw.Issue `json:"issues"`
+}
+
 type conflictOut struct {
 	Path    string `json:"path"`
 	NoteFor string `json:"note_for" jsonschema:"the note this conflict copy belongs to"`
@@ -208,6 +253,7 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "obsight-mcp", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
 	mcp.AddTool(srv, &mcp.Tool{Name: "search", Description: searchDesc}, recoverTool("search", a.search))
 	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a note's full text, its author, and the hash you must pass as expected_hash to update_note or move_note. " +
+		"For a drawing, content is its elements. " +
 		`Example: {"path": "Projects/garden-plan.md"}.`}, recoverTool("read", a.read))
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_notes", Description: "List notes (path, title, author, updated), optionally under one folder, sub-folders included. " +
 		`Example: {"folder": "Projects"}.`}, recoverTool("list", a.list))
@@ -220,6 +266,24 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "move_note", Description: "Move or rename a note an agent wrote. Call read_note first and pass its hash as expected_hash; " +
 		"never overwrites an existing note. " +
 		`Example: {"from": "Projects/garden-plan.md", "to": "Archive/garden-plan.md", "expected_hash": "<hash>"}.`}, recoverTool("move", a.move))
+	createDrawingDesc := "Create an Excalidraw drawing the user opens in Obsidian. " +
+		"Elements: rectangles, ellipses, diamonds with text, text, arrows and lines. " +
+		"Positions are optional: elements without x and y follow the arrows. " +
+		"The name you give a text element is not the id read_note reports back: the plugin requires 8-character text ids. " +
+		"Pass folder or path (ending in .excalidraw.md). Never overwrites. " +
+		`Example: {"title": "Flow", "folder": "Excalidraw", "direction": "down", "elements": [{"id": "start", "type": "ellipse", "text": "Start"}, {"id": "work", "type": "rectangle", "text": "Do the work"}, {"type": "arrow", "from": "start", "to": "work", "text": "go"}]}.`
+	mcp.AddTool(srv, &mcp.Tool{Name: "create_drawing", Description: createDrawingDesc}, recoverTool("create_drawing", a.createDrawing))
+	updateDrawingDesc := "Change a drawing an agent wrote. " +
+		"Call read_note first and pass its hash as expected_hash. " +
+		"Send only what changes: an element's id keeps everything you do not mention. " +
+		"Without append, elements you do not send are removed. " +
+		"In replace mode an arrow that names a stored element the request does not send back loses that end. " +
+		`Example: {"path": "Excalidraw/flow.excalidraw.md", "expected_hash": "<hash from read_note>", "elements": [{"id": "work", "text": "Do the work today"}], "append": true}.`
+	mcp.AddTool(srv, &mcp.Tool{Name: "update_drawing", Description: updateDrawingDesc}, recoverTool("update_drawing", a.updateDrawing))
+	checkDrawingDesc := "Report the layout issues of a drawing: errors (a label outside its shape, an arrow through a shape, a broken word) and warnings (detours, overlaps, a diagram too wide). " +
+		"Fix every error before finishing a drawing. " +
+		`Example: {"path": "Excalidraw/flow.excalidraw.md"}.`
+	mcp.AddTool(srv, &mcp.Tool{Name: "check_drawing", Description: checkDrawingDesc}, recoverTool("check_drawing", a.checkDrawing))
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_conflicts", Description: "List sync conflict copies (two devices edited a note at once) and the note each belongs to. " +
 		"Tell the user about them; you cannot resolve them."}, recoverTool("conflicts", a.conflicts))
 	return srv
@@ -241,7 +305,16 @@ func recoverTool[In, Out any](name string, h mcp.ToolHandlerFor[In, Out]) mcp.To
 
 // fail turns an error into a tool-level error result with a plain sentence.
 func (a *app) fail(op, p string, err error) error {
+	var invalid *excalidraw.ValidationError
 	switch {
+	case errors.As(err, &invalid):
+		return invalid
+	case errors.Is(err, excalidraw.ErrNoDrawing), errors.Is(err, excalidraw.ErrBrokenDrawing):
+		return fmt.Errorf("%s: %w", p, err)
+	case errors.Is(err, vault.ErrDrawingPath):
+		return err
+	case errors.Is(err, vault.ErrDrawingName):
+		return errors.New("a drawing's path must end in .excalidraw.md")
 	case errors.Is(err, vault.ErrNotOwner):
 		return fmt.Errorf("this note belongs to a person (author: %s); to let an agent edit it, the owner sets its author to an agent name and sets it back afterwards", a.authorOf(p))
 	case errors.Is(err, vault.ErrStale):
@@ -255,10 +328,19 @@ func (a *app) fail(op, p string, err error) error {
 	case errors.Is(err, vault.ErrNotFound):
 		return fmt.Errorf("no note at %s; check the path", p)
 	case errors.Is(err, vault.ErrNoTarget):
+		if isDrawingOp(op) {
+			return errors.New("choose the folder this drawing belongs to, or an exact path; ask the user when you cannot tell")
+		}
 		return err
 	}
 	slog.Error("tool failed", "tool", op, "author", a.author, "err", err)
 	return errors.New(internalError)
+}
+
+// isDrawingOp reports whether op is one of the drawing tools, whose refusals
+// speak of a drawing where the notes' speak of a note.
+func isDrawingOp(op string) bool {
+	return op == "create_drawing" || op == "update_drawing"
 }
 
 func (a *app) authorOf(p string) string {
@@ -304,6 +386,26 @@ func (a *app) search(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (
 }
 
 func (a *app) read(_ context.Context, _ *mcp.CallToolRequest, in readIn) (*mcp.CallToolResult, readOut, error) {
+	if vault.IsDrawing(in.Path) {
+		f, hash, err := a.v.ReadDrawing(in.Path)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil, readOut{}, fmt.Errorf("no drawing at %s; check the path", in.Path)
+			}
+			return nil, readOut{}, a.fail("read_note", in.Path, err)
+		}
+		els := excalidraw.Simplify(f.Envelope())
+		if els == nil {
+			els = []excalidraw.Element{}
+		}
+		content, err := json.Marshal(struct {
+			Elements []excalidraw.Element `json:"elements"`
+		}{els})
+		if err != nil {
+			return nil, readOut{}, a.fail("read_note", in.Path, err)
+		}
+		return nil, readOut{Path: in.Path, Content: string(content), Hash: hash, Author: authorName(f.Note().Author())}, nil
+	}
 	n, hash, err := a.v.Read(in.Path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -321,7 +423,7 @@ func (a *app) list(_ context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.C
 	}
 	out := listOut{Notes: make([]entryOut, 0, len(entries))}
 	for _, e := range entries {
-		out.Notes = append(out.Notes, entryOut{Path: e.Path, Title: e.Title, Author: authorName(e.Author), Updated: e.Updated.UTC().Format(time.RFC3339)})
+		out.Notes = append(out.Notes, entryOut{Path: e.Path, Title: e.Title, Author: authorName(e.Author), Kind: e.Kind, Updated: e.Updated.UTC().Format(time.RFC3339)})
 	}
 	return nil, out, nil
 }
@@ -356,12 +458,67 @@ func (a *app) create(_ context.Context, _ *mcp.CallToolRequest, in createIn) (*m
 	return nil, createOut{Path: rel, Hash: hash}, nil
 }
 
+func (a *app) createDrawing(_ context.Context, _ *mcp.CallToolRequest, in createDrawingIn) (*mcp.CallToolResult, drawingOut, error) {
+	kind := note.Kind(in.Hindsight)
+	switch kind {
+	case "", note.KindKnowledge, note.KindMemory, note.KindNone:
+	default:
+		return nil, drawingOut{}, fmt.Errorf("unknown hindsight value %q; use knowledge, memory or none", in.Hindsight)
+	}
+	source := in.Source
+	if source == "" {
+		source = defaultSource
+	}
+	if in.Path != "" && in.Folder != "" {
+		return nil, drawingOut{}, errors.New("pass either path or folder, not both")
+	}
+	p := in.Path
+	if p == "" {
+		p = in.Folder
+	}
+	env, err := excalidraw.Build(in.Elements, excalidraw.Options{Direction: in.Direction}, excalidraw.NewEnvelope(nil), a.now())
+	if err != nil {
+		return nil, drawingOut{}, a.fail("create_drawing", p, err)
+	}
+	rel, hash, err := a.v.CreateDrawing(a.author, vault.DrawingInput{
+		Path: in.Path, Folder: strings.TrimRight(strings.TrimSpace(in.Folder), "/"), Title: in.Title, Source: source, Tags: in.Tags, Hindsight: kind, Env: env,
+	}, a.now())
+	if err != nil {
+		if errors.Is(err, vault.ErrExists) && in.Path == "" {
+			return nil, drawingOut{}, errors.New("a drawing with that title already exists there; pass a different title, folder or path")
+		}
+		return nil, drawingOut{}, a.fail("create_drawing", p, err)
+	}
+	return nil, drawingOut{Path: rel, Hash: hash, Embed: embedLink(rel), Issues: excalidraw.Check(env)}, nil
+}
+
+// embedLink is the ![[name.excalidraw]] link that shows the drawing in a note.
+func embedLink(rel string) string {
+	return "![[" + strings.TrimSuffix(path.Base(rel), ".excalidraw.md") + ".excalidraw]]"
+}
+
 func (a *app) update(_ context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, updateOut, error) {
 	hash, err := a.v.Update(a.author, in.Path, in.ExpectedHash, in.Body, in.Append, a.now())
 	if err != nil {
 		return nil, updateOut{}, a.fail("update_note", in.Path, err)
 	}
 	return nil, updateOut{Hash: hash}, nil
+}
+
+func (a *app) updateDrawing(_ context.Context, _ *mcp.CallToolRequest, in updateDrawingIn) (*mcp.CallToolResult, drawingUpdateOut, error) {
+	var scene excalidraw.Envelope
+	hash, err := a.v.UpdateDrawing(a.author, in.Path, in.ExpectedHash, func(f excalidraw.File) (excalidraw.Envelope, error) {
+		env, err := excalidraw.Build(in.Elements, excalidraw.Options{Direction: in.Direction, Append: in.Append}, f.Envelope(), a.now())
+		if err != nil {
+			return excalidraw.Envelope{}, err
+		}
+		scene = env
+		return env, nil
+	}, a.now())
+	if err != nil {
+		return nil, drawingUpdateOut{}, a.fail("update_drawing", in.Path, err)
+	}
+	return nil, drawingUpdateOut{updateOut: updateOut{Hash: hash}, Issues: excalidraw.Check(scene)}, nil
 }
 
 func (a *app) move(_ context.Context, _ *mcp.CallToolRequest, in moveIn) (*mcp.CallToolResult, moveOut, error) {
@@ -374,6 +531,17 @@ func (a *app) move(_ context.Context, _ *mcp.CallToolRequest, in moveIn) (*mcp.C
 		return nil, moveOut{}, a.fail("move_note", p, err)
 	}
 	return nil, moveOut{Path: in.To}, nil
+}
+
+func (a *app) checkDrawing(_ context.Context, _ *mcp.CallToolRequest, in drawingIn) (*mcp.CallToolResult, issuesOut, error) {
+	f, _, err := a.v.ReadDrawing(in.Path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, issuesOut{}, fmt.Errorf("no drawing at %s; check the path", in.Path)
+		}
+		return nil, issuesOut{}, a.fail("check_drawing", in.Path, err)
+	}
+	return nil, issuesOut{Issues: excalidraw.Check(f.Envelope())}, nil
 }
 
 func (a *app) conflicts(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, conflictsOut, error) {
