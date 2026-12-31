@@ -556,10 +556,14 @@ func TestDrawingRefusals(t *testing.T) {
 	}{
 		{"create_note on a drawing", "create_note", map[string]any{"path": "x.excalidraw.md", "title": "T", "body": "junk"}, "this is a drawing; use create_drawing or update_drawing"},
 		{"update_note on a drawing", "update_note", map[string]any{"path": "empty.excalidraw.md", "expected_hash": "x", "body": "junk"}, "this is a drawing; use create_drawing or update_drawing"},
-		{"path not a drawing", "create_drawing", map[string]any{"path": "x.md", "elements": []any{}}, "a drawing's path must end in .excalidraw.md"},
+		{"path not a drawing", "create_drawing", map[string]any{"path": "x.md", "elements": []any{}}, "a drawing's path ends in .excalidraw.md and a note's does not"},
+		{"path ends in .excalidraw", "create_drawing", map[string]any{"path": "x.excalidraw"}, "only Markdown notes and .excalidraw.md drawings are supported; use a path ending in .md or .excalidraw.md"},
 		{"no folder or path", "create_drawing", map[string]any{"title": "T"}, "choose the folder this drawing belongs to, or an exact path; ask the user when you cannot tell"},
 		{"bad type", "create_drawing", map[string]any{"folder": "Excalidraw", "elements": []any{map[string]any{"type": "blob"}}}, `unknown type "blob"`},
 		{"no section", "read_note", map[string]any{"path": "empty.excalidraw.md"}, "no Excalidraw drawing section"},
+		{"update_drawing missing", "update_drawing", map[string]any{"path": "nope.excalidraw.md", "expected_hash": "x", "elements": []any{}}, "no drawing at nope.excalidraw.md; check the path"},
+		{"check_drawing missing", "check_drawing", map[string]any{"path": "nope.excalidraw.md"}, "no drawing at nope.excalidraw.md; check the path"},
+		{"read_note missing", "read_note", map[string]any{"path": "nope.excalidraw.md"}, "no drawing at nope.excalidraw.md; check the path"},
 	}
 	for _, c := range cases {
 		res := call(t, cs, c.tool, c.args)
@@ -579,5 +583,35 @@ func TestListNotesKind(t *testing.T) {
 	m := structured(t, call(t, cs, "list_notes", map[string]any{"folder": "Excalidraw"}))
 	if n := m["notes"].([]any)[0].(map[string]any); n["kind"] != "drawing" || n["title"] != "flow" {
 		t.Fatalf("%v", n)
+	}
+}
+
+func TestUpdatePersonDrawingRefused(t *testing.T) {
+	e := setup(t)
+	x, y := 0.0, 0.0
+	env, err := excalidraw.Build([]excalidraw.Element{{Type: "rectangle", Text: "Box", X: &x, Y: &y}}, excalidraw.Options{}, excalidraw.NewEnvelope(nil), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := excalidraw.New([]byte("author: alice\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n"), env)
+	if err := os.MkdirAll(filepath.Join(e.root, "Excalidraw"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.root, "Excalidraw", "hers.excalidraw.md"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := call(t, e.connect(t, "tok-hermes"), "update_drawing", map[string]any{"path": "Excalidraw/hers.excalidraw.md", "expected_hash": note.Hash(raw), "elements": []any{}})
+	if !res.IsError || !strings.Contains(text(res), "this drawing belongs to a person (author: alice)") || !strings.Contains(text(res), "sets its author to an agent name") {
+		t.Fatalf("got %v %q", res.IsError, text(res))
+	}
+}
+
+func TestCreateDrawingExists(t *testing.T) {
+	cs := setup(t).connect(t, "tok-hermes")
+	args := map[string]any{"path": "Excalidraw/flow.excalidraw.md", "elements": drawingArgs()["elements"]}
+	structured(t, call(t, cs, "create_drawing", args))
+	res := call(t, cs, "create_drawing", args)
+	if !res.IsError || !strings.Contains(text(res), "a drawing already exists at Excalidraw/flow.excalidraw.md") {
+		t.Fatalf("got %v %q", res.IsError, text(res))
 	}
 }

@@ -212,16 +212,19 @@ type drawingOut struct {
 type updateDrawingIn struct {
 	Path         string               `json:"path" jsonschema:"vault-relative path of the drawing"`
 	ExpectedHash string               `json:"expected_hash" jsonschema:"the hash from read_note"`
-	Elements     []excalidraw.Element `json:"elements" jsonschema:"the elements to keep and to change: the id of a stored element changes it, any other id adds one; send back every element you want to keep unless append is true"`
-	Direction    string               `json:"direction,omitempty" jsonschema:"layout direction for new elements without a position: right (default) or down"`
-	Append       bool                 `json:"append,omitempty" jsonschema:"keep the stored elements you do not send instead of removing them"`
+	// Elements is required: in replace mode an omitted list would wipe every
+	// vocabulary element of the drawing; an explicit [] is the deliberate act,
+	// and an append with no elements is not a call (check_drawing is).
+	Elements  []excalidraw.Element `json:"elements" jsonschema:"the elements to keep and to change: the id of a stored element changes it, any other id adds one; send back every element you want to keep unless append is true"`
+	Direction string               `json:"direction,omitempty" jsonschema:"layout direction for new elements without a position: right (default) or down"`
+	Append    bool                 `json:"append,omitempty" jsonschema:"keep the stored elements you do not send instead of removing them"`
 }
 
 // drawingUpdateOut is update_drawing's output: updateOut with the issues of
 // the scene written.
 type drawingUpdateOut struct {
 	updateOut
-	Issues []excalidraw.Issue `json:"issues"`
+	Issues []excalidraw.Issue `json:"issues" jsonschema:"layout issues of the scene written; fix every error"`
 }
 
 type drawingIn struct {
@@ -229,7 +232,7 @@ type drawingIn struct {
 }
 
 type issuesOut struct {
-	Issues []excalidraw.Issue `json:"issues"`
+	Issues []excalidraw.Issue `json:"issues" jsonschema:"layout issues of the drawing; fix every error"`
 }
 
 type conflictOut struct {
@@ -311,21 +314,30 @@ func (a *app) fail(op, p string, err error) error {
 		return invalid
 	case errors.Is(err, excalidraw.ErrNoDrawing), errors.Is(err, excalidraw.ErrBrokenDrawing):
 		return fmt.Errorf("%s: %w", p, err)
-	case errors.Is(err, vault.ErrDrawingPath):
+	case errors.Is(err, vault.ErrDrawingPath), errors.Is(err, vault.ErrDrawingName):
 		return err
-	case errors.Is(err, vault.ErrDrawingName):
-		return errors.New("a drawing's path must end in .excalidraw.md")
 	case errors.Is(err, vault.ErrNotOwner):
+		if isDrawingOp(op) {
+			return fmt.Errorf("this drawing belongs to a person (author: %s); to let an agent edit it, the owner sets its author to an agent name and sets it back afterwards", a.authorOf(p))
+		}
 		return fmt.Errorf("this note belongs to a person (author: %s); to let an agent edit it, the owner sets its author to an agent name and sets it back afterwards", a.authorOf(p))
 	case errors.Is(err, vault.ErrStale):
 		return errors.New("note changed since you read it; call read_note and try again")
 	case errors.Is(err, vault.ErrExists):
+		if isDrawingOp(op) {
+			return fmt.Errorf("a drawing already exists at %s", p)
+		}
 		return fmt.Errorf("a note already exists at %s", p)
+	case isDrawingOp(op) && errors.Is(err, vault.ErrNotMarkdown):
+		return err
 	case isPathErr(err):
 		return fmt.Errorf("path not allowed: %s", p)
 	case errors.Is(err, vault.ErrNoFolder):
 		return fmt.Errorf("no folder at %s; check the path", p)
-	case errors.Is(err, vault.ErrNotFound):
+	case errors.Is(err, vault.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+		if isDrawingOp(op) {
+			return fmt.Errorf("no drawing at %s; check the path", p)
+		}
 		return fmt.Errorf("no note at %s; check the path", p)
 	case errors.Is(err, vault.ErrNoTarget):
 		if isDrawingOp(op) {
@@ -340,7 +352,11 @@ func (a *app) fail(op, p string, err error) error {
 // isDrawingOp reports whether op is one of the drawing tools, whose refusals
 // speak of a drawing where the notes' speak of a note.
 func isDrawingOp(op string) bool {
-	return op == "create_drawing" || op == "update_drawing"
+	switch op {
+	case "read_drawing", "create_drawing", "update_drawing", "check_drawing":
+		return true
+	}
+	return false
 }
 
 func (a *app) authorOf(p string) string {
@@ -389,10 +405,7 @@ func (a *app) read(_ context.Context, _ *mcp.CallToolRequest, in readIn) (*mcp.C
 	if vault.IsDrawing(in.Path) {
 		f, hash, err := a.v.ReadDrawing(in.Path)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil, readOut{}, fmt.Errorf("no drawing at %s; check the path", in.Path)
-			}
-			return nil, readOut{}, a.fail("read_note", in.Path, err)
+			return nil, readOut{}, a.fail("read_drawing", in.Path, err)
 		}
 		els := excalidraw.Simplify(f.Envelope())
 		if els == nil {
@@ -402,7 +415,7 @@ func (a *app) read(_ context.Context, _ *mcp.CallToolRequest, in readIn) (*mcp.C
 			Elements []excalidraw.Element `json:"elements"`
 		}{els})
 		if err != nil {
-			return nil, readOut{}, a.fail("read_note", in.Path, err)
+			return nil, readOut{}, a.fail("read_drawing", in.Path, err)
 		}
 		return nil, readOut{Path: in.Path, Content: string(content), Hash: hash, Author: authorName(f.Note().Author())}, nil
 	}
@@ -536,9 +549,6 @@ func (a *app) move(_ context.Context, _ *mcp.CallToolRequest, in moveIn) (*mcp.C
 func (a *app) checkDrawing(_ context.Context, _ *mcp.CallToolRequest, in drawingIn) (*mcp.CallToolResult, issuesOut, error) {
 	f, _, err := a.v.ReadDrawing(in.Path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, issuesOut{}, fmt.Errorf("no drawing at %s; check the path", in.Path)
-		}
 		return nil, issuesOut{}, a.fail("check_drawing", in.Path, err)
 	}
 	return nil, issuesOut{Issues: excalidraw.Check(f.Envelope())}, nil
