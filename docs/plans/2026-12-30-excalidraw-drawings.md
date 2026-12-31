@@ -224,6 +224,7 @@ func TestValidate(t *testing.T) {
 		{"to a connector", []Element{shape, {Type: "arrow", From: "a", To: "c"}, {ID: "c", Type: "line", FromPoint: &Point{0, 0}, ToPoint: &Point{1, 1}}}, "", `an arrow or line can only start or end at a shape or text, not "line"`},
 		{"duplicate id", []Element{shape, shape}, "", `duplicate id "a"`},
 		{"colour", []Element{{Type: "text", Text: "x", Color: "teal"}}, "", `unknown colour "teal"; use a name or #rrggbb`},
+		{"fill", []Element{{Type: "rectangle", Fill: "transparent"}}, "", `unknown fill "transparent"; use a name, #rrggbb or none`},
 		{"fill none", []Element{{Type: "rectangle", Fill: "none"}}, "", ""},
 		{"stroke", []Element{{Type: "text", Text: "x", Stroke: "wavy"}}, "", `unknown stroke "wavy"; use solid, dashed or dotted`},
 		{"arrows", []Element{{Type: "arrow", FromPoint: &Point{0, 0}, ToPoint: &Point{1, 1}, Arrows: "both!"}}, "", `unknown arrows "both!"; use end, start, both or none`},
@@ -291,7 +292,7 @@ git commit -m "excalidraw: the drawing vocabulary and its refusals"
 ### Task 3: Text metrics
 
 **Files:**
-- Create: `internal/excalidraw/metrics.go`
+- Create: `internal/excalidraw/metrics.go`, `internal/excalidraw/excalifont.go`
 - Test: `internal/excalidraw/metrics_test.go`
 
 **Interfaces:**
@@ -302,17 +303,24 @@ git commit -m "excalidraw: the drawing vocabulary and its refusals"
 
 ```go
 func TestMetrics(t *testing.T) {
-	if w := TextWidth("ab", 20); w != 24 { // wide glyphs: 0.6 em
-		t.Errorf("TextWidth(ab) = %v", w)
+	// Excalifont's real advances, from the font's hmtx: the research's computed values, and the owner's reference drawing, which measured "testing" at 70.22 px at 20 px.
+	for _, c := range []struct {
+		text string
+		em   float64
+	}{
+		{"The quick brown fox jumps over the lazy dog", 22.016},
+		{"Architecture Diagram", 10.253},
+		{"testing", 3.511},
+		{" ", 0.400}, {"W", 0.786}, {"i", 0.244}, {"é", 0.551},
+		{"中", 1},   // a wide script: the fallback is a full em
+		{"§", 0.6}, // not in the font's Latin-1: the fallback is 0.6 em
+	} {
+		if w := TextWidth(c.text, 1); w != c.em {
+			t.Errorf("TextWidth(%q, 1) = %v, want %v", c.text, w, c.em)
+		}
 	}
-	if w := TextWidth("a b", 20); w != 30 { // space: 0.3 em
-		t.Errorf("TextWidth(a b) = %v", w)
-	}
-	if w := TextWidth("i.", 20); w != 12 { // narrow glyphs: 0.3 em
-		t.Errorf("TextWidth(i.) = %v", w)
-	}
-	if w := TextWidth("中", 20); w != 20 { // wide scripts: 1 em
-		t.Errorf("TextWidth(中) = %v", w)
+	if w := TextWidth("testing", 20); w != 70.22 {
+		t.Errorf("TextWidth(testing, 20) = %v, want 70.22", w)
 	}
 	if got := Wrap("aaa bbb ccc", 60, 20); got != "aaa\nbbb\nccc" {
 		t.Errorf("Wrap = %q", got)
@@ -320,24 +328,42 @@ func TestMetrics(t *testing.T) {
 	if got := Wrap("aaaaaaaa b", 60, 20); got != "aaaaa\naaa\nb" { // a word longer than the line is broken
 		t.Errorf("Wrap long word = %q", got)
 	}
-	if w, h := TextSize("a\nbb", 20, 5); w != 24 || h != 50 { // 2 lines × 20 × 1.25
+	if got := Wrap("a\nbb cc", 60, 20); got != "a\nbb cc" { // a break already there stays
+		t.Errorf("Wrap keeps breaks = %q", got)
+	}
+	if got := Wrap("a\nbbb ccc", 60, 20); got != "a\nbbb\nccc" { // and each of its lines wraps on its own
+		t.Errorf("Wrap after a break = %q", got)
+	}
+	if got := Wrap("ab", 1, 20); got != "a\nb" { // a glyph wider than the line stands alone
+		t.Errorf("Wrap narrow line = %q", got)
+	}
+	if w, h := TextSize("a\nbb", 20, 5); w != 22.2 || h != 50 { // the wider line, bb; 2 lines × 20 × 1.25
 		t.Errorf("TextSize = %v %v", w, h)
 	}
-	if lh := LineHeight(2); lh != 1.15 {
-		t.Errorf("Helvetica line height = %v", lh)
+	for _, c := range []struct {
+		family int
+		want   float64
+	}{{1, 1.25}, {2, 1.15}, {3, 1.2}, {5, 1.25}, {9, 1.25}} { // Virgil, Helvetica, Cascadia, Excalifont, unknown
+		if lh := LineHeight(c.family); lh != c.want {
+			t.Errorf("LineHeight(%d) = %v, want %v", c.family, lh, c.want)
+		}
 	}
 }
 
 func TestTextBox(t *testing.T) {
 	cases := []struct {
-		e         Element
-		w, h      float64
+		e    Element
+		w, h float64
 	}{
-		{Element{Type: "rectangle", Text: "ab"}, 44, 45},      // text 24 × 25, plus 20
-		{Element{Type: "ellipse", Text: "ab"}, 52, 53},        // text area 0.75 of the box
-		{Element{Type: "diamond", Text: "ab"}, 68, 70},        // text area 0.5 of the box
+		{Element{Type: "rectangle", Text: "ab"}, 120, 60},          // 42.62 × 45, to the least a label needs
+		{Element{Type: "ellipse", Text: "ab"}, 120, 64},            // the text plus 20, times √2: 60 × 64
+		{Element{Type: "diamond", Text: "ab"}, 120, 90},            // the text plus 20, twice: 85 × 90
+		{Element{Type: "rectangle", Text: "Do the work"}, 142, 60}, // 121.5 + 20 wide, 25 + 20 high
 		{Element{Type: "rectangle"}, 200, 100},
-		{Element{Type: "text", Text: "ab"}, 24, 25},
+		{Element{Type: "ellipse"}, 200, 100},                           // any shape without text
+		{Element{Type: "text", Text: "ab"}, 60, 25},                    // 22.62 × 25, to the least a text needs
+		{Element{Type: "text", Text: "a\nbb"}, 60, 50},                 // a line per break
+		{Element{Type: "text", Text: "ab", FontSize: ptr(40)}, 60, 50}, // the font size sent
 	}
 	for _, c := range cases {
 		if w, h := TextBox(c.e); w != c.w || h != c.h {
@@ -356,13 +382,17 @@ Expected: FAIL — undefined: `TextWidth`.
 
 - `LineHeight`: 1 → 1.25 (Virgil), 2 → 1.15 (Helvetica), 3 → 1.2 (Cascadia), 5 → 1.25
   (Excalifont), anything else 1.25.
-- `TextWidth`: per rune, times `fontSize`: space and `iljtfr.,:;'|!()` 0.3; runes above U+2E80
-  1.0; everything else 0.6. These are estimates; Task 7's mid-build check is the test of fit.
+- `TextWidth`: per rune, the advance of Excalifont at that code point, taken from the font's
+  hmtx into the generated table `excalifont.go` (OFL, stated in the file header); a rune the
+  font lacks takes a full em from U+1100 on, the wide scripts that print square, and 0.6 em
+  otherwise. Summed in thousandths of an em and multiplied once, so a width stays exact.
 - `Wrap`: split on `\n`, then greedy on spaces to `maxWidth`; a word wider than the line is broken.
 - `TextSize`: width of the widest line, height lines × `fontSize` × `LineHeight(family)`.
-- `TextBox`: for a shape with text, the text size divided by the shape's text area (1 rectangle,
-  0.75 ellipse, 0.5 diamond), then 20 added on each axis; a shape without text is 200 × 100;
-  a text element is its text size. Rounded to integers.
+- `TextBox`: for a shape with text, Excalidraw's own growth of a container to its label
+  (computeContainerDimensionForBoundText), with 10 pixels of padding on a side where the editor
+  gives 5: a rectangle the text plus the padding, an ellipse that times √2, a diamond twice
+  that; never less than 120 × 60, which a label needs to breathe. A shape without text is
+  200 × 100; a text element is its text size, never less than 60 × 25. Rounded to integers.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -433,10 +463,10 @@ func TestLayoutDown(t *testing.T) {
 }
 
 func TestLayoutWithinRank(t *testing.T) {
-	// a → b, a → c: b and c share a column and stack with 40 between.
+	// a → b, a → c: b and c share a column and stack with 60 between.
 	got := Layout([]Element{sized("a"), sized("b"), sized("c"), arrow("a", "b"), arrow("a", "c")}, DirRight, nil)
-	if x, y := at(t, got, "c"); x != 280 || y != 140 {
-		t.Errorf("c at %v %v, want 280 140", x, y)
+	if x, y := at(t, got, "c"); x != 280 || y != 160 {
+		t.Errorf("c at %v %v, want 280 160", x, y)
 	}
 }
 
@@ -498,13 +528,14 @@ Expected: FAIL — undefined: `Layout`.
    positioned element (stored or placed by the agent), else the first in input order, keeping
    that element's rank (0 when it has none) — so a feedback loop still lays out as layers and a
    new element in a cycle with an anchor lands after it. An element in no edge has rank −1.
-2. A rank's column (`right`) or row (`down`) starts 80 past the far edge of the previous rank's
-   widest extent: the greatest right edge among rank r−1's elements, plus 80; rank 0 starts at 0.
+2. A rank's column (`right`) or row (`down`) starts a gap past the far edge of the previous rank's
+   widest extent — 80, or 120 when a connector of the request carries a label, which needs the
+   room; rank 0 starts at 0.
    A rank with a positioned element starts at that element's `x` instead.
-3. Within a rank, positioned elements advance a cursor past their across-extent (height + 40 for
-   `right`, width + 40 for `down`); elements without a position stack in input order from the
+3. Within a rank, positioned elements advance a cursor past their across-extent (height + 60 for
+   `right`, width + 60 for `down`); elements without a position stack in input order from the
    lowest `y` of the elements of the previous rank that point into this rank (0 when none), each
-   40 below the previous bottom or the cursor. `down` is the mirror.
+   60 below the previous bottom or the cursor. `down` is the mirror.
 4. Rank −1 without a position: a row (`right`) 80 below the bottom of everything else, from `x`
    0, each 80 after the previous right edge; `down` is the mirror.
 5. Connectors always take their ends from what they name: a bound end is the middle of the facing
