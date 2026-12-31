@@ -20,6 +20,9 @@ How to use it:
 - Before answering about the user's ideas, plans, projects or notes, call search and cite the note paths you used.
 - To save something the user asks you keep ("note this", "save this idea"), call create_note with a clear title and the folder the note belongs to: the project's or topic's folder. Without a folder or path the call fails. When you cannot tell where a note belongs, ask the user once.
 - To change a note: read_note first, then update_note (or move_note) with expected_hash set to the hash read_note returned. If the note changed since, read it again and retry.
+- To draw (a diagram, a flowchart, a sketch), call create_drawing with elements: rectangles, ellipses and diamonds with text, text, arrows and lines with from, to and a label. Positions are optional: elements without x and y follow the arrows, left to right or top to bottom (direction). Leave the size of a labelled shape to the server. The user opens the drawing in Obsidian.
+- To change a drawing: read_note returns its elements in the same vocabulary; call update_drawing with expected_hash and send only what changes (an element's id keeps everything you do not mention). Elements you do not send are removed unless append is true; strokes and images the user drew are kept for you.
+- create_drawing and update_drawing return issues from a layout check, and check_drawing reports a stored drawing's: an error (a label outside its shape, an arrow through a shape, a broken word) means the drawing is wrong — fix every error before you finish; warnings are worth a look.
 
 Rules the server enforces:
 - Agents on this server: %s.

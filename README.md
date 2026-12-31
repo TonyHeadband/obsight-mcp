@@ -81,9 +81,54 @@ tags: []
 | `source` | Free text: where the content came from (`obsidian`, `telegram`, ...). Agents default to `mcp`. |
 | `hindsight` | `knowledge` (default), `memory` or `none`. See [Hindsight](#hindsight-optional). |
 | `tags` | List of tags. |
+| `excalidraw-plugin` | `parsed` on a drawing: the Excalidraw scene is in the file. See [Drawings](#drawings). |
 
 Unknown keys are kept, in order. Bytes the server doesn't own (line endings, BOM, trailing newline) are
 left alone on `update_note` and `move_note`.
+
+## Drawings
+
+A drawing is a `*.excalidraw.md` note written by the Obsidian Excalidraw plugin. Agents create and
+change them with `create_drawing` and `update_drawing` under the same ownership rules as notes: an
+agent edits only a drawing an agent wrote, with the `hash` from `read_note`; `create_drawing` never
+overwrites; there is no delete. `![[name.excalidraw]]` embeds a drawing in a note. What a person
+drew by hand — strokes, images, anything outside the vocabulary below — is kept through every agent
+update and cannot be sent.
+
+The scene is stored the way the plugin saves it: the text in `## Text Elements` (so it stays
+searchable) and the scene itself in a `compressed-json` block, `LZString.compressToBase64` of the
+JSON wrapped at 256 characters per line. The server reads that form and an uncompressed `json`
+block alike, and writes only the compressed one, so opening a drawing in Obsidian does not rewrite
+it and stale its hash.
+
+`read_note` returns the elements in this vocabulary (`create_drawing` and `update_drawing` take the
+same):
+
+| Field | Applies to | Meaning |
+|---|---|---|
+| `id` | all | On create, a name the agent chooses, for `from` and `to`; the server maps it to an Excalidraw id. On update, an `id` that matches a stored element (as `read_note` reports it) changes that element; any other is a new element. |
+| `type` | all | `rectangle`, `ellipse`, `diamond`, `text`, `arrow`, `line`. |
+| `text` | shapes, `text`, arrows, lines | Inside a shape; the text element's content; a label on the arrow or line. |
+| `x`, `y` | all | Top-left in pixels. Omitted on a new element: laid out. Omitted on a stored element: kept. |
+| `width`, `height` | shapes, `text` | Omitted on a new element: sized from the text. Omitted on a stored element: kept. Arrows and lines take theirs from the endpoints. |
+| `color`, `fill` | all | Stroke and background. A name (`black`, `white`, `gray`, `brown`, `red`, `pink`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`) or `#rrggbb`; `fill` also `none`. |
+| `stroke` | all | `solid` (default), `dashed`, `dotted`. |
+| `fontSize` | text-bearing | Default 20. |
+| `from`, `to` | arrows, lines | Element ids: the connector binds to the elements it names. A free end is `from_point` or `to_point`, `{"x": 0, "y": 0}`. |
+| `arrows` | arrows, lines | `end` (default for an arrow), `start`, `both`, `none` (default for a line). |
+| `route` | arrows, lines | `straight` (default), `elbow`, `curved`. |
+| `group` | all | Elements sharing a name form one Excalidraw group. |
+
+Positions are optional: a new element without `x` and `y` is laid out following the arrows, left to
+right or top to bottom (`direction`, `right` by default).
+
+Every write runs a layout check that reports what a person would see wrong, with element ids and a
+suggested fix. Errors: `text_overflow` (a label outside its shape), `word_break` (a word broken
+mid-way), `arrow_through_shape` and `arrow_inside_bound_shape`. Warnings: `arrow_detour`,
+`unbound_arrow_end`, `arrow_overlap`, `arrow_crossing`, `label_overlap`, `shape_overlap`,
+`text_overlap`, `line_through_text`, `tight_text`, and `diagram_aspect` (a diagram wider or taller
+than 3:1). `create_drawing` and `update_drawing` return the issues of the scene they wrote;
+`check_drawing` reports a stored drawing's. An agent fixes every error before it finishes.
 
 ## Ownership rules
 
@@ -104,11 +149,14 @@ left alone on `update_note` and `move_note`.
 | Tool | Inputs | Does |
 |---|---|---|
 | `search` | `query`, `in?` (`knowledge`, `memory` or `both`), `tags?`, `author?`, `limit?` | Searches Hindsight when configured, else plain text over the vault. |
-| `read_note` | `path` | Returns the full text with front matter, the `hash`, and the author. |
-| `list_notes` | `folder?` | Lists paths, titles, authors and updated times. |
+| `read_note` | `path` | Returns the full text with front matter, the `hash`, and the author. On a drawing (`.excalidraw.md`), `content` is its elements as JSON. |
+| `list_notes` | `folder?` | Lists paths, titles, authors, updated times and `kind` (`note` or `drawing`). |
 | `create_note` | `title`, `body`, `folder` or `path` (one is required), `tags?`, `hindsight?`, `source?` | Creates a note authored by the calling agent. With `folder`, the file name is a slug of the title; `path` sets it exactly. Passing both is refused, and so is passing neither. |
 | `update_note` | `path`, `expected_hash`, `body`, `append?` | Replaces or appends to a note an agent wrote. |
 | `move_note` | `from`, `to`, `expected_hash` | Moves or renames a note an agent wrote. |
+| `create_drawing` | `folder` or `path` (one is required), `title?`, `direction?`, `elements`, `tags?`, `hindsight?`, `source?` | Creates a drawing the user opens in Obsidian. New elements without `x` and `y` are laid out following the arrows. Returns `path`, `hash`, the `embed` link and `issues`. |
+| `update_drawing` | `path`, `expected_hash`, `elements`, `direction?`, `append?` | Changes a drawing an agent wrote. An element's `id` changes that element, any other id adds one; without `append`, elements not sent back are removed. Returns `hash` and `issues`. |
+| `check_drawing` | `path` | Reports a stored drawing's layout `issues`. |
 | `list_conflicts` | none | Lists sync conflict copies (`*.sync-conflict-*`) and the note each belongs to. |
 
 ## Agent guidance

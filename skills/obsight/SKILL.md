@@ -59,6 +59,48 @@ down, `search` first:
 - `move_note` works the same way. `create_note` and `move_note` never overwrite an existing note.
 - There is no delete. If something should go, say so.
 
+## Draw
+
+When the user asks for a diagram — a flowchart, a plan, how something fits together — draw it with
+`create_drawing`. A drawing is a note like any other, and `![[name.excalidraw]]` embeds it in a
+note; the user opens it in Obsidian.
+
+```json
+{"title": "Flow", "folder": "Excalidraw", "direction": "down", "elements": [
+  {"id": "start", "type": "ellipse", "text": "Start"},
+  {"id": "work", "type": "rectangle", "text": "Do the work"},
+  {"type": "arrow", "from": "start", "to": "work", "text": "go"}]}
+```
+
+Plan before you draw: give each concept its own pattern — a fan-out, a convergence, a timeline, a
+cycle — and ask whether the structure would still communicate if you removed all text. Then work in
+order: zone rectangles, shapes with text, arrows (by id), annotations.
+
+- Leave out `x` and `y` and the server lays the elements out following the arrows (`direction`:
+  `"down"` top to bottom, `"right"` left to right, the default). Leave out `width` and `height` on
+  a shape with text and the server sizes it to its text: an ellipse fits only about 0.65 of its
+  width in text and a diamond half, so sizing them like a rectangle is how labels end up outside
+  their shape.
+- Excalifont is about 0.5 × fontSize per character (0.7 for capitals): roughly 8 px per character
+  at fontSize 16, 10 px at 20. Keep a label to at most 20 characters on a line and an arrow label
+  to 12, and use `"\n"` for an intentional break. Put ranks 72–120 apart, 60 between siblings, and
+  120 where an arrow carries a label.
+- Bind every arrow with `from` and `to` so it follows the shapes. Between two shapes on one row an
+  `elbow` is a straight line by Excalidraw's design: use `route: "straight"` there, and `elbow`
+  only between shapes on different rows or columns. `stroke: "dashed"` marks async or optional
+  steps, `"dotted"` a weak dependency.
+- fontSize 16 for labels, 20 for titles, never below 14, and no emoji: the font has no glyphs for
+  them.
+- A zone's title and every annotation are free-standing `text` elements, never the label of the
+  zone rectangle — a bound label sits in the middle of the zone, where its shapes go.
+- `create_drawing` and `update_drawing` return `issues`, and `check_drawing` re-checks a stored
+  drawing. Fix every error, run `check_drawing` again, and say what you fixed.
+
+To change a drawing, read it first: `read_note` returns its elements in the same vocabulary. Call
+`update_drawing` with the `expected_hash` you read and send only what changes — an element's `id`
+keeps everything you do not mention — and send back the elements you want to keep unless `append`
+is true.
+
 ## Sync conflicts
 
 People edit the same vault from several devices. `list_conflicts` shows conflict copies. Mention

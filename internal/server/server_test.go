@@ -342,6 +342,8 @@ func TestServerInstructions(t *testing.T) {
 		"Without a folder or path the call fails", "Memory/ → memory", "Private/ → none", "search",
 		"lends a note by setting its author to an agent name", "tell the owner to set the author back",
 		"Agents on this server: claude-code, hermes",
+		"create_drawing", "Positions are optional", "send only what changes",
+		"strokes and images the user drew are kept", "issues", "fix every error",
 	} {
 		if !strings.Contains(ins, want) {
 			t.Errorf("instructions missing %q:\n%s", want, ins)
@@ -379,11 +381,14 @@ func TestToolDescriptionsCarryRules(t *testing.T) {
 		desc[tl.Name] = tl.Description
 	}
 	checks := map[string][]string{
-		"search":      {"before answering"},
-		"read_note":   {"hash"},
-		"create_note": {"folder", "never overwrites"},
-		"update_note": {"read_note", "expected_hash", "an agent wrote"},
-		"move_note":   {"read_note", "expected_hash", "an agent wrote"},
+		"search":         {"before answering"},
+		"read_note":      {"hash", "drawing"},
+		"create_note":    {"folder", "never overwrites"},
+		"update_note":    {"read_note", "expected_hash", "an agent wrote"},
+		"move_note":      {"read_note", "expected_hash", "an agent wrote"},
+		"create_drawing": {"folder", "never overwrites", "positions"},
+		"update_drawing": {"read_note", "expected_hash", "send only what changes"},
+		"check_drawing":  {"errors", "warnings"},
 	}
 	for tool, wants := range checks {
 		for _, w := range wants {
