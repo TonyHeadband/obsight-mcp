@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,9 +72,16 @@ func (v *Vault) CreateDrawing(author string, in DrawingInput, now time.Time) (re
 	if _, err := os.Lstat(abs); err == nil {
 		return "", "", fmt.Errorf("%q: %w", rel, ErrExists)
 	}
+	// excalidraw leads the tags once, even when the agent names it too.
+	tags := []string{"excalidraw"}
+	for _, t := range in.Tags {
+		if !slices.Contains(tags, t) {
+			tags = append(tags, t)
+		}
+	}
 	fm, err := flowTags(frontMatter{
 		Author: author, Created: now.Truncate(time.Second), Updated: now.Truncate(time.Second), Source: in.Source,
-		Hindsight: in.Hindsight, Tags: append([]string{"excalidraw"}, in.Tags...), Excalidraw: "parsed",
+		Hindsight: in.Hindsight, Tags: tags, Excalidraw: "parsed",
 	})
 	if err != nil {
 		return "", "", err

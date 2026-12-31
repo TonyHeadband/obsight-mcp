@@ -40,6 +40,18 @@ func TestCreateDrawingWritesPluginForm(t *testing.T) {
 	}
 }
 
+func TestCreateDrawingTagsExcalidrawOnce(t *testing.T) {
+	// excalidraw leads the tags once, even when the agent names it too.
+	v := testVault(t)
+	rel, _, err := v.CreateDrawing("hermes", DrawingInput{Path: "a.excalidraw.md", Tags: []string{"excalidraw", "garden", "garden"}, Env: env(t)}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, v, rel); !strings.Contains(got, "\ntags: [excalidraw, garden]\n") {
+		t.Errorf("tags:\n%s", got)
+	}
+}
+
 func TestCreateDrawingPathRules(t *testing.T) {
 	v := testVault(t)
 	for _, c := range []struct {
