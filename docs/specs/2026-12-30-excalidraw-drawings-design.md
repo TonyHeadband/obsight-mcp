@@ -1,6 +1,6 @@
 ---
 title: Agents draw Excalidraw drawings
-status: building
+status: done
 date: 2026-12-30
 ---
 

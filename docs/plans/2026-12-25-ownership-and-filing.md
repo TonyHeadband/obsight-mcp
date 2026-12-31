@@ -1,6 +1,6 @@
 ---
 title: Agent-owned notes and explicit filing implementation plan
-status: building
+status: done
 date: 2026-12-25
 spec: ../specs/2026-12-25-ownership-and-filing-design.md
 ---

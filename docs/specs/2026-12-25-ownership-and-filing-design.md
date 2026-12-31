@@ -1,6 +1,6 @@
 ---
 title: Agent-owned notes and explicit filing
-status: building
+status: done
 date: 2026-12-25
 ---
 

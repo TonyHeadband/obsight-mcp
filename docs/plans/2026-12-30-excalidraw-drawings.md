@@ -1,6 +1,6 @@
 ---
 title: Excalidraw drawings implementation plan
-status: building
+status: done
 date: 2026-12-30
 spec: ../specs/2026-12-30-excalidraw-drawings-design.md
 ---
@@ -402,7 +402,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/excalidraw/metrics.go internal/excalidraw/metrics_test.go
+git add internal/excalidraw/metrics.go internal/excalidraw/metrics_test.go internal/excalidraw/excalifont.go
 git commit -m "excalidraw: size a box to its text, since Excalidraw draws the breaks stored in the file"
 ```
 
