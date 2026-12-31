@@ -132,3 +132,39 @@ func TestValidateRefusesAKeyWithAControlCharacter(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A string YAML reads as a date or a date-time is written plain, which is
+// what Obsidian shows as a Date or DateTime property. yaml decides which:
+// forcing the tag on anything else would print the tag into the file.
+func TestSetPropertiesWritesDatesAsYAMLReadsThem(t *testing.T) {
+	n := Parse([]byte("---\nauthor: hermes\n---\n"))
+	n.SetProperties(Properties{
+		{"date", "2026-01-02"}, {"at", "2026-01-02 10:30:00"}, {"utc", "2026-01-02T10:30:00Z"}, {"offset", "2026-01-02T10:30:00+01:00"},
+		{"local", "2026-01-02T10:30:00"}, {"comment", "2026-01-02 # x"}, {"bad", "2026-13-45"}, {"dates", []any{"2026-01-02"}},
+	}, false)
+	out := string(n.Render())
+	for _, want := range []string{"\ndate: 2026-01-02\n", "\nat: 2026-01-02 10:30:00\n", "\nutc: 2026-01-02T10:30:00Z\n", "\noffset: 2026-01-02T10:30:00+01:00\n", "\nlocal: 2026-01-02T10:30:00\n", "\nbad: 2026-13-45\n", "  - \"2026-01-02\"\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "!!timestamp") || strings.Contains(out, "date: \"") {
+		t.Errorf("a date came out tagged or quoted:\n%s", out)
+	}
+	again := Parse([]byte(out))
+	again.Set("author", "hermes")
+	if got := string(again.Render()); got != out {
+		t.Errorf("not a fixed point:\n%s", got)
+	}
+}
+
+func TestIsDate(t *testing.T) {
+	for s, want := range map[string]bool{
+		"2026-01-02": true, "2026-01-02 10:30:00": true, "2026-01-02T10:30:00Z": true, "2026-01-02T10:30:00+01:00": true, "2026-1-2": true,
+		"2026-01-02T10:30:00": false, "2026-01-02 # x": false, "2026-13-45": false, " 2026-01-02": false, "": false, "20260102": false, "true": false,
+	} {
+		if got := isDate(s); got != want {
+			t.Errorf("isDate(%q) = %v", s, got)
+		}
+	}
+}

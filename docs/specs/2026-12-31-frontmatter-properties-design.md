@@ -59,9 +59,12 @@ under the server's rules.
   it. A decoded map has no key order; `req.Params.Arguments` is the raw JSON, in the client's order.
 - JSON numbers decode as `float64`; a JSON object decodes to a non-nil empty map, so `{}` is
   distinguishable from an omitted `properties`.
-- A string that looks like another type is quoted to stay a string: `version: "1.2"`,
-  `date: "2026-01-02"`. There is no date type: Obsidian shows such a property as text, and
-  Dataview's `date()` parses it.
+- A string is quoted only when a plain scalar would read as a number, a boolean or null
+  (`version: "1.2"`, `port: "8080"`). A string YAML reads as a date or a date-time (`2026-01-02`,
+  `2026-01-02 10:30:00`, `2026-01-02T10:30:00Z`) is written plain, which Obsidian shows as a Date or
+  DateTime property. yaml decides which strings those are: forcing the tag on anything else would print
+  the tag into the file. The one gap, `2026-01-02T10:30:00` without a zone, is a string to yaml.v3 and
+  so written plain too, and Obsidian reads it as a DateTime all the same.
 - Hermes writes from another host and learns only from the instructions sent on initialize.
 
 ## Approaches considered
@@ -124,6 +127,7 @@ urls:
 port: 8080
 tls: true
 version: "1.2"
+due: 2026-03-01
 ---
 ```
 

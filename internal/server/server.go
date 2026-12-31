@@ -163,7 +163,7 @@ type createIn struct {
 	Tags       []string       `json:"tags,omitempty"`
 	Hindsight  string         `json:"hindsight,omitempty" jsonschema:"knowledge, memory or none; defaults by folder"`
 	Source     string         `json:"source,omitempty" jsonschema:"where the content came from (default mcp)"`
-	Properties map[string]any `json:"properties,omitempty" jsonschema:"front matter properties for Obsidian's Properties panel, Bases and Dataview, e.g. {\"type\":\"service\",\"urls\":[\"https://a\"]}; each value is a string, a number, a boolean or a list of strings. Prefer them to inline key:: value fields in the body"`
+	Properties map[string]any `json:"properties,omitempty" jsonschema:"front matter properties for Obsidian's Properties panel, Bases and Dataview, e.g. {\"type\":\"service\",\"due\":\"2026-03-01\"}; each value is a string, a number, a boolean or a list of strings, and a string in date form (2026-01-02, or with a time) is a date property. Prefer them to inline key:: value fields in the body"`
 }
 
 type createOut struct {
@@ -176,7 +176,7 @@ type updateIn struct {
 	ExpectedHash string         `json:"expected_hash" jsonschema:"the hash from read_note"`
 	Body         string         `json:"body" jsonschema:"new body, or text to add when append is true"`
 	Append       bool           `json:"append,omitempty" jsonschema:"add the body after the existing text instead of replacing it"`
-	Properties   map[string]any `json:"properties,omitempty" jsonschema:"the note's front matter properties, each a string, a number, a boolean or a list of strings: omitted leaves them as they are, an empty object clears them, without append they replace the note's, with append they merge into them"`
+	Properties   map[string]any `json:"properties,omitempty" jsonschema:"the note's front matter properties, each a string, a number, a boolean or a list of strings (a string in date form is a date property): omitted leaves them as they are, an empty object clears them, without append they replace the note's, with append they merge into them"`
 }
 
 type updateOut struct {
@@ -264,7 +264,7 @@ func newMCPServer(a *app, instructions string, indexed bool) *mcp.Server {
 		`Example: {"folder": "Projects"}.`}, recoverTool("list", a.list))
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_note", Description: "Create a new note written by you; the server sets author and timestamps. Pass folder or path; without either the call fails. " +
 		"It never overwrites: if the path exists, pick another title or path. " +
-		"Pass properties for structured fields (type, status, urls): Obsidian shows them in its Properties panel and Dataview and Bases can filter on them, where inline key:: value fields in the body stay plain text. " +
+		"Pass properties for structured fields (type, status, urls): Obsidian shows them in its Properties panel and Dataview and Bases can filter on them, where inline key:: value fields in the body stay plain text. A string in date form, like \"2026-03-01\", becomes a Date property. " +
 		`Example: {"title": "Garden irrigation", "body": "Drip lines on a timer...", "folder": "Projects/Garden", "tags": ["garden"], "properties": {"type": "project", "status": "active"}}.`}, recoverTool("create", a.create))
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_note", Description: "Replace the body of, or append to, a note. Edits only notes an agent wrote; " +
 		"call read_note first and pass its hash as expected_hash. If the note changed since, read it again and retry. " +

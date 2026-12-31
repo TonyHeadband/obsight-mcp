@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"unicode"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // reserved are the front matter keys the server owns: a property cannot set
@@ -125,6 +127,10 @@ func (n *Note) SetProperties(props Properties, merge bool) {
 		}
 	}
 	for _, p := range props {
+		if s, ok := p.Value.(string); ok && isDate(s) {
+			n.set(p.Key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!timestamp", Value: s})
+			continue
+		}
 		n.Set(p.Key, wholeNumber(p.Value))
 	}
 }
@@ -147,4 +153,17 @@ func wholeNumber(v any) any {
 		return v
 	}
 	return int64(f)
+}
+
+// isDate reports whether YAML reads s as a date or a date-time, which Obsidian
+// shows as a Date or DateTime property. yaml decides, by parsing s as a
+// document: a plain scalar here is exactly what yaml reads back as a date,
+// whereas forcing the tag on anything else would print the tag into the file.
+func isDate(s string) bool {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(s), &doc); err != nil || len(doc.Content) != 1 {
+		return false
+	}
+	v := doc.Content[0]
+	return v.Kind == yaml.ScalarNode && v.Tag == "!!timestamp" && v.Value == s
 }

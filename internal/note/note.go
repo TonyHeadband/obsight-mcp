@@ -174,12 +174,16 @@ func (n *Note) Set(key string, value any) {
 	if err := vn.Encode(value); err != nil {
 		return
 	}
+	n.set(key, &vn)
+}
+
+func (n *Note) set(key string, vn *yaml.Node) {
 	n.dirty = true
 	for i := 0; i+1 < len(n.fm.Content); i += 2 {
 		if n.fm.Content[i].Value == key {
 			old := n.fm.Content[i+1]
 			vn.HeadComment, vn.LineComment, vn.FootComment = old.HeadComment, old.LineComment, old.FootComment
-			n.fm.Content[i+1] = &vn
+			n.fm.Content[i+1] = vn
 			return
 		}
 	}
@@ -189,7 +193,7 @@ func (n *Note) Set(key string, value any) {
 	if c := n.fm.Content; len(c) >= 2 {
 		newKey.FootComment, c[len(c)-2].FootComment = c[len(c)-2].FootComment, ""
 	}
-	n.fm.Content = append(n.fm.Content, newKey, &vn)
+	n.fm.Content = append(n.fm.Content, newKey, vn)
 }
 
 // Render returns the original bytes untouched unless Set changed something;

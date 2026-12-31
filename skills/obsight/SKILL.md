@@ -59,8 +59,9 @@ is the order the panel lists them in, after the server's own keys.
 - Each value is a string, a number, a boolean or a list of strings. Anything else is refused, and
   nothing is written.
 - `author`, `created`, `updated`, `source`, `tags` and `hindsight` are the server's; tags go in `tags`.
-- A string that looks like another type is quoted so it stays a string (`version: "1.2"`,
-  `date: "2026-01-02"`): Obsidian shows a date as text, and Dataview's `date()` parses it.
+- A string that looks like a number or a boolean is quoted so it stays a string (`version: "1.2"`, `port: "8080"`).
+  A string in date form (`2026-01-02`, or with a time and a zone) is written as a date: Obsidian shows
+  it as a Date or DateTime property, and Dataview reads it as a date.
 - On `update_note`: omitted `properties` leaves the note's as they are; without `append` they replace
   the note's properties, so send the ones you keep (an empty object clears them); with `append` they
   merge into them.

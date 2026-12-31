@@ -349,7 +349,7 @@ func TestServerInstructions(t *testing.T) {
 	cs := setup(t, indexed).connect(t, "tok-hermes")
 	ins := cs.InitializeResult().Instructions
 	for _, want := range []string{
-		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete", "only when its author is an agent", "properties",
+		`You write as "hermes"`, "read_note", "expected_hash", "cannot delete", "only when its author is an agent", "properties", "Date or DateTime property",
 		"Without a folder or path the call fails", "Memory/ → memory", "Private/ → none", "search",
 		"lends a note by setting its author to an agent name", "tell the owner to set the author back",
 		"Agents on this server: claude-code, hermes",
@@ -651,10 +651,10 @@ func TestPropertiesAdvertisedAsObject(t *testing.T) {
 func TestCreateNoteWithPropertiesKeepsCallerOrder(t *testing.T) {
 	e := setup(t)
 	cs := e.connect(t, "tok-hermes")
-	args := json.RawMessage(`{"title":"Edge","body":"b","folder":"Inbox","tags":["t"],"properties":{"type":"service","exposure":"public-edge","urls":["a","b"],"port":8080,"tls":true,"version":"1.2"}}`)
+	args := json.RawMessage(`{"title":"Edge","body":"b","folder":"Inbox","tags":["t"],"properties":{"type":"service","exposure":"public-edge","urls":["a","b"],"port":8080,"tls":true,"version":"1.2","due":"2026-03-01"}}`)
 	structured(t, callRaw(t, cs, "create_note", args))
 	raw, _ := os.ReadFile(filepath.Join(e.root, "Inbox", "edge.md"))
-	want := "tags:\n  - t\ntype: service\nexposure: public-edge\nurls:\n  - a\n  - b\nport: 8080\ntls: true\nversion: \"1.2\"\n---\n# Edge\n\nb\n"
+	want := "tags:\n  - t\ntype: service\nexposure: public-edge\nurls:\n  - a\n  - b\nport: 8080\ntls: true\nversion: \"1.2\"\ndue: 2026-03-01\n---\n# Edge\n\nb\n"
 	if !strings.HasSuffix(string(raw), want) {
 		t.Fatalf("got %q", raw)
 	}
