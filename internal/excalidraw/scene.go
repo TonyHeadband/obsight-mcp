@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 )
@@ -87,9 +86,9 @@ type Envelope struct {
 }
 
 // NewEnvelope is an empty scene as the plugin writes one: type excalidraw,
-// version 2, Source, DefaultAppState copied so that no scene changes the
-// default, and no files. A nil elements list is an empty one, so the scene
-// has [] rather than null.
+// version 2, Source, DefaultAppState copied all the way down so that no
+// scene changes the default, and no files. A nil elements list is an empty
+// one, so the scene has [] rather than null.
 func NewEnvelope(elements []Raw) Envelope {
 	if elements == nil {
 		elements = []Raw{}
@@ -99,17 +98,22 @@ func NewEnvelope(elements []Raw) Envelope {
 		Version:  2,
 		Source:   Source,
 		Elements: elements,
-		AppState: maps.Clone(DefaultAppState),
+		AppState: clone(DefaultAppState).(map[string]any),
 		Files:    map[string]any{},
 	}
 }
 
 // ParseScene reads a scene as JSON, the plugin's own form, into its envelope.
-// Every key is optional to it: a scene of only a type and its elements parses.
+// The type must be excalidraw, as the plugin's loader insists before it
+// opens a file; every other key is optional: a scene of only a type and its
+// elements parses.
 func ParseScene(s string) (Envelope, error) {
 	var env Envelope
 	if err := json.Unmarshal([]byte(s), &env); err != nil {
 		return Envelope{}, fmt.Errorf("parse scene: %w", err)
+	}
+	if env.Type != "excalidraw" {
+		return Envelope{}, fmt.Errorf("scene type %q is not excalidraw", env.Type)
 	}
 	return env, nil
 }

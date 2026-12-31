@@ -207,14 +207,28 @@ func TestParseScene(t *testing.T) {
 		t.Errorf("bare scene: %v, %+v", err, env)
 	}
 	// Numbers are float64, as they stay in everything built on a raw element.
-	env = mustParse(t, `{"elements":[{"seed":1775707283,"width":1.5}]}`)
+	env = mustParse(t, `{"type":"excalidraw","elements":[{"seed":1775707283,"width":1.5}]}`)
 	if seed, ok := env.Elements[0]["seed"].(float64); !ok || seed != 1775707283 {
 		t.Errorf("seed decoded as %T %v, want float64", env.Elements[0]["seed"], env.Elements[0]["seed"])
 	}
-	for _, s := range []string{"", "{", "{} trailing", "[]", `{"elements":{}}`} {
+	// A scene the plugin would refuse to open — no type, or a foreign one —
+	// is no scene to read either.
+	for _, s := range []string{"", "{", "{} trailing", "[]", `{"elements":{}}`, `{}`, `{"elements":[]}`, `{"type":"canvas","elements":[]}`} {
 		if _, err := ParseScene(s); err == nil {
 			t.Errorf("ParseScene(%q) parsed", s)
 		}
+	}
+}
+
+// NewEnvelope copies the default appState all the way down: its nested maps
+// belong to no scene, or the first to write one would change the default.
+func TestNewEnvelopeClonesAppState(t *testing.T) {
+	env := NewEnvelope(nil)
+	env.AppState["gridColor"].(map[string]any)["Bold"] = "red"
+	env.AppState["frameRendering"].(map[string]any)["enabled"] = false
+	if DefaultAppState["gridColor"].(map[string]any)["Bold"] != "rgba(179, 179, 179, 0.5)" ||
+		DefaultAppState["frameRendering"].(map[string]any)["enabled"] != true {
+		t.Errorf("NewEnvelope shares DefaultAppState's nested maps: %v", DefaultAppState)
 	}
 }
 

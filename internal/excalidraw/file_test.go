@@ -148,6 +148,8 @@ func TestParseErrors(t *testing.T) {
 		"cut stream":   "---\nauthor: hermes\n---\n## Drawing\n```compressed-json\n" + comp[:len(comp)/2] + "\n```\n%%",
 		"not a scene":  "---\nauthor: hermes\n---\n## Drawing\n```json\n[1, 2]\n```\n%%",
 		"not json":     "---\nauthor: hermes\n---\n## Drawing\n```json\n{oops}\n```\n%%",
+		"no type":      "---\nauthor: hermes\n---\n## Drawing\n```json\n{}\n```\n%%",
+		"foreign type": "---\nauthor: hermes\n---\n## Drawing\n```json\n{\"type\":\"canvas\",\"elements\":[]}\n```\n%%",
 	} {
 		if _, err := Parse([]byte(raw)); !errors.Is(err, ErrBrokenDrawing) {
 			t.Errorf("%s: %v", name, err)
